@@ -24,8 +24,10 @@ export type Type =
   | MutexType
   | ArcType
   | ChannelType
+  | VecType
   | SocketType
   | ProcessType
+  | WindowType
   | ErrorType;
 
 export interface PrimitiveType {
@@ -87,6 +89,12 @@ export interface ChannelType {
   inner: Type;
 }
 
+/** A heap-backed growable list of one element type. */
+export interface VecType {
+  kind: "vec";
+  inner: Type;
+}
+
 /** A TCP socket file descriptor. */
 export interface SocketType {
   kind: "socket";
@@ -95,6 +103,11 @@ export interface SocketType {
 /** A child process handle (pid). */
 export interface ProcessType {
   kind: "process";
+}
+
+/** An SDL-backed UI window handle. */
+export interface WindowType {
+  kind: "window";
 }
 
 /** Sentinel that suppresses cascading errors. */
@@ -110,6 +123,7 @@ const THREAD: Type = { kind: "thread" };
 const MUTEX: Type = { kind: "mutex" };
 const SOCKET: Type = { kind: "socket" };
 const PROCESS: Type = { kind: "process" };
+const WINDOW: Type = { kind: "window" };
 const ERROR: Type = { kind: "error" };
 
 export function typeToString(type: Type): string {
@@ -141,10 +155,14 @@ export function typeToString(type: Type): string {
       return `Arc<${typeToString(type.inner)}>`;
     case "channel":
       return `Channel<${typeToString(type.inner)}>`;
+    case "vec":
+      return `Vec<${typeToString(type.inner)}>`;
     case "socket":
       return "Socket";
     case "process":
       return "Process";
+    case "window":
+      return "Window";
     case "error":
       return "<error>";
   }
@@ -181,6 +199,8 @@ export function substitute(type: Type, mapping: ReadonlyMap<string, Type>): Type
       return { kind: "arc", inner: substitute(type.inner, mapping) };
     case "channel":
       return { kind: "channel", inner: substitute(type.inner, mapping) };
+    case "vec":
+      return { kind: "vec", inner: substitute(type.inner, mapping) };
     default:
       return type;
   }
@@ -342,7 +362,7 @@ export class Checker {
           }
           return param;
         }
-        if (node.name === "Channel" || node.name === "Arc") {
+        if (node.name === "Channel" || node.name === "Arc" || node.name === "Vec") {
           const args = (node.args ?? []).map((arg) => this.resolveType(arg));
           if (args.length !== 1) {
             this.error(
@@ -351,15 +371,23 @@ export class Checker {
             );
           }
           const inner = args[0] ?? ERROR;
-          return node.name === "Channel"
-            ? { kind: "channel", inner }
-            : { kind: "arc", inner };
+          if (node.name === "Channel") return { kind: "channel", inner };
+          if (node.name === "Arc") return { kind: "arc", inner };
+          return { kind: "vec", inner };
         }
-        if (node.name === "Mutex" || node.name === "Thread") {
+        const simpleTypes: Record<string, Type> = {
+          Mutex: MUTEX,
+          Thread: THREAD,
+          Window: WINDOW,
+          Socket: SOCKET,
+          Process: PROCESS,
+        };
+        const simpleType = simpleTypes[node.name];
+        if (simpleType) {
           if (node.args && node.args.length > 0) {
             this.error(`type '${node.name}' takes no type arguments`, node.span);
           }
-          return node.name === "Mutex" ? MUTEX : THREAD;
+          return simpleType;
         }
         const info = this.interfaces.get(node.name);
         if (info) {
@@ -427,12 +455,72 @@ export class Checker {
     if (target.kind === "channel" && source.kind === "channel") {
       return this.isAssignable(target.inner, source.inner);
     }
+    if (target.kind === "vec" && source.kind === "vec") {
+      return this.isAssignable(target.inner, source.inner);
+    }
     return true;
   }
 
   private requireBool(type: Type, span: Span, what: string): void {
     if (type.kind === "error" || type.kind === "bool") return;
     this.error(`expected ${what} to be 'bool', got '${typeToString(type)}'`, span);
+  }
+
+  /** Members of the builtin `ui` namespace (SDL shim). */
+  private uiMember(name: string): FunctionType | null {
+    switch (name) {
+      case "window":
+        return { kind: "function", params: [NUMBER, NUMBER, STRING], returnType: WINDOW };
+      case "frame":
+        return { kind: "function", params: [WINDOW, NUMBER], returnType: VOID };
+      case "rect":
+        return {
+          kind: "function",
+          params: [WINDOW, NUMBER, NUMBER, NUMBER, NUMBER, NUMBER],
+          returnType: VOID,
+        };
+      case "rectA":
+        return {
+          kind: "function",
+          params: [WINDOW, NUMBER, NUMBER, NUMBER, NUMBER, NUMBER, NUMBER],
+          returnType: VOID,
+        };
+      case "circle":
+        return {
+          kind: "function",
+          params: [WINDOW, NUMBER, NUMBER, NUMBER, NUMBER],
+          returnType: VOID,
+        };
+      case "roundRect":
+        return {
+          kind: "function",
+          params: [WINDOW, NUMBER, NUMBER, NUMBER, NUMBER, NUMBER, NUMBER],
+          returnType: VOID,
+        };
+      case "text":
+        return {
+          kind: "function",
+          params: [WINDOW, NUMBER, NUMBER, STRING, NUMBER],
+          returnType: VOID,
+        };
+      case "present":
+        return { kind: "function", params: [WINDOW], returnType: VOID };
+      case "poll":
+        return { kind: "function", params: [WINDOW], returnType: NUMBER };
+      case "pixel":
+        return { kind: "function", params: [WINDOW, NUMBER, NUMBER], returnType: NUMBER };
+      case "save":
+        return { kind: "function", params: [WINDOW, STRING], returnType: BOOL };
+      case "mouseX":
+      case "mouseY":
+      case "mouseDown":
+        return { kind: "function", params: [], returnType: NUMBER };
+      case "width":
+      case "height":
+        return { kind: "function", params: [WINDOW], returnType: NUMBER };
+      default:
+        return null;
+    }
   }
 
   /** Types of the stdlib-free builtin functions, unless shadowed. */
@@ -500,6 +588,10 @@ export class Checker {
   private refine(expression: Expression, actual: Type, expected: Type | undefined): Type {
     if (!expected) return actual;
     if (actual.kind === "channel" && expected.kind === "channel") {
+      this.types.set(expression, expected);
+      return expected;
+    }
+    if (actual.kind === "vec" && expected.kind === "vec") {
       this.types.set(expression, expected);
       return expected;
     }
@@ -921,6 +1013,19 @@ export class Checker {
           for (const arg of expression.args) this.checkExpression(arg, scope);
           return { kind: "channel", inner: ERROR };
         }
+        // `vec()` constructs a growable list; its element type is refined from
+        // the surrounding annotation.
+        if (
+          expression.callee.kind === "identifier" &&
+          expression.callee.name === "vec" &&
+          scope.lookup("vec") === undefined
+        ) {
+          if (expression.args.length !== 0) {
+            this.error(`vec expects 0 arguments, got ${expression.args.length}`, expression.span);
+          }
+          for (const arg of expression.args) this.checkExpression(arg, scope);
+          return { kind: "vec", inner: ERROR };
+        }
         if (expression.callee.kind === "identifier") {
           const builtin = this.ioBuiltin(expression.callee.name, scope);
           if (builtin) {
@@ -1036,6 +1141,16 @@ export class Checker {
           this.error(`'thread' has no member '${expression.property}'`, expression.span);
           return ERROR;
         }
+        if (
+          expression.object.kind === "identifier" &&
+          expression.object.name === "ui" &&
+          scope.lookup("ui") === undefined
+        ) {
+          const type = this.uiMember(expression.property);
+          if (type) return type;
+          this.error(`'ui' has no member '${expression.property}'`, expression.span);
+          return ERROR;
+        }
         const object = this.checkExpression(expression.object, scope);
         if (object.kind === "error") return ERROR;
         if (object.kind === "mutex") {
@@ -1066,6 +1181,22 @@ export class Checker {
             return { kind: "function", params: [], returnType: object.inner };
           }
           this.error(`'Channel' has no member '${expression.property}'`, expression.span);
+          return ERROR;
+        }
+        if (object.kind === "vec") {
+          if (expression.property === "push") {
+            return { kind: "function", params: [object.inner], returnType: VOID };
+          }
+          if (expression.property === "get") {
+            return { kind: "function", params: [NUMBER], returnType: object.inner };
+          }
+          if (expression.property === "set") {
+            return { kind: "function", params: [NUMBER, object.inner], returnType: VOID };
+          }
+          if (expression.property === "length") {
+            return { kind: "function", params: [], returnType: NUMBER };
+          }
+          this.error(`'Vec' has no member '${expression.property}'`, expression.span);
           return ERROR;
         }
         if (object.kind !== "interface") {

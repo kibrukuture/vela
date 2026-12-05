@@ -240,6 +240,26 @@ describe("checker expressions", () => {
     ]);
   });
 
+  test("vec builtins are typed", () => {
+    expect(
+      check(
+        "let v: Vec<number> = vec(); v.push(1); v.set(0, 2); let n: number = v.get(0); let len = v.length();",
+      ),
+    ).toEqual([]);
+    expect(messages('let v: Vec<number> = vec(); v.push("s");')).toEqual([
+      "argument 1: expected 'number', got 'string'",
+    ]);
+    expect(messages("let v: Vec<number> = vec(); let s: string = v.get(0);")).toEqual([
+      "type mismatch: expected 'string', got 'number'",
+    ]);
+    expect(messages("let v: Vec<number> = vec(); v.nope();")).toEqual([
+      "'Vec' has no member 'nope'",
+    ]);
+    expect(messages("let v: Vec<number, string> = vec();")).toEqual([
+      "type 'Vec' expects 1 type argument(s), got 2",
+    ]);
+  });
+
   test("io builtins are typed", () => {
     expect(
       check(

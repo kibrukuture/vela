@@ -47,6 +47,10 @@ describe("lexer basics", () => {
     expect(kinds("0 42 3.14")).toEqual(["number", "number", "number"]);
   });
 
+  test("hex numbers", () => {
+    expect(lexemes("0xFF 0x10 0x")).toEqual(["0xFF", "0x10", "0", "x"]);
+  });
+
   test("a trailing dot is punctuation, not part of the number", () => {
     expect(lexemes("1.")).toEqual(["1", "."]);
   });

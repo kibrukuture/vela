@@ -424,6 +424,23 @@ describe("C codegen", () => {
     expect(compileAndRun(source)).toBe("ping\n");
   });
 
+  test("vec collections", () => {
+    const source = `
+      let numbers: Vec<number> = vec();
+      numbers.push(1);
+      numbers.push(2);
+      numbers.push(3);
+      print(numbers.length());
+      print(numbers.get(0) + numbers.get(2));
+      numbers.set(1, 20);
+      print(numbers.get(1));
+      let names: Vec<string> = vec();
+      names.push("vela");
+      print(names.get(0));
+    `;
+    expect(compileAndRun(source)).toBe("3\n4\n20\nvela\n");
+  });
+
   test("string builtins", () => {
     const source = `
       let text = "  hello world  ";

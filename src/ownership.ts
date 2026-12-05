@@ -100,6 +100,7 @@ export function isCopy(type: Type | undefined): boolean {
     case "thread":
     case "socket":
     case "process":
+    case "window":
     case "error":
       return true;
     case "string":
@@ -108,6 +109,7 @@ export function isCopy(type: Type | undefined): boolean {
     case "mutex":
     case "arc":
     case "channel":
+    case "vec":
       return false;
   }
 }
@@ -295,10 +297,15 @@ export class OwnershipChecker {
         return;
       case "call": {
         this.checkExpression(expression.callee, false);
+        const isUiCall =
+          expression.callee.kind === "member" &&
+          expression.callee.object.kind === "identifier" &&
+          expression.callee.object.name === "ui";
         const borrowsArgs =
-          expression.callee.kind === "identifier" &&
-          BORROWING_BUILTINS.has(expression.callee.name) &&
-          this.scope.lookup(expression.callee.name) === undefined;
+          isUiCall ||
+          (expression.callee.kind === "identifier" &&
+            BORROWING_BUILTINS.has(expression.callee.name) &&
+            this.scope.lookup(expression.callee.name) === undefined);
         for (const arg of expression.args) this.checkExpression(arg, !borrowsArgs);
         return;
       }

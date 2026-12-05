@@ -86,6 +86,10 @@ function isDigit(ch: string): boolean {
   return ch >= "0" && ch <= "9";
 }
 
+function isHexDigit(ch: string): boolean {
+  return isDigit(ch) || (ch >= "a" && ch <= "f") || (ch >= "A" && ch <= "F");
+}
+
 function isIdentifierStart(ch: string): boolean {
   return (ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || ch === "_";
 }
@@ -239,6 +243,22 @@ export class Lexer {
   }
 
   private lexNumber(start: Mark): void {
+    // Hex literals such as 0xFF0000.
+    if (
+      this.peek() === "0" &&
+      (this.peek(1) === "x" || this.peek(1) === "X") &&
+      isHexDigit(this.peek(2))
+    ) {
+      this.advance();
+      this.advance();
+      while (isHexDigit(this.peek())) this.advance();
+      this.tokens.push({
+        kind: "number",
+        lexeme: this.source.slice(start.offset, this.offset),
+        span: this.spanFrom(start),
+      });
+      return;
+    }
     while (isDigit(this.peek())) this.advance();
     if (this.peek() === "." && isDigit(this.peek(1))) {
       this.advance();

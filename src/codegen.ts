@@ -195,6 +195,132 @@ const PRELUDE: string[] = [
   "}",
 ];
 
+/** SDL2 window/render/text shim, emitted only for programs that use `ui`. */
+const UI_PRELUDE: string[] = [
+  "#include <SDL2/SDL.h>",
+  "#include <SDL2/SDL_ttf.h>",
+  "#include <SDL2/SDL_image.h>",
+  "",
+  "typedef struct VelaWindow { SDL_Window *window; SDL_Renderer *renderer; TTF_Font *font; int width; int height; } VelaWindow;",
+  "static VelaWindow *vela_ui_window(double width, double height, const char *title) {",
+  "  static bool initialized = false;",
+  "  if (!initialized) { SDL_Init(SDL_INIT_VIDEO); TTF_Init(); initialized = true; }",
+  "  VelaWindow *w = malloc(sizeof *w);",
+  "  w->width = (int)width;",
+  "  w->height = (int)height;",
+  "  w->window = SDL_CreateWindow(title, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, w->width, w->height, SDL_WINDOW_SHOWN);",
+  "  if (!w->window) return NULL;",
+  "  w->renderer = SDL_CreateRenderer(w->window, -1, SDL_RENDERER_SOFTWARE);",
+  "  if (!w->renderer) w->renderer = SDL_CreateSoftwareRenderer(SDL_GetWindowSurface(w->window));",
+  '  static const char *fonts[] = { "/usr/share/fonts/ttf-dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans.ttf", "/usr/share/fonts/noto/NotoSans-Regular.ttf", "/System/Library/Fonts/Helvetica.ttc", NULL };',
+  "  w->font = NULL;",
+  "  for (int i = 0; fonts[i] && !w->font; i++) w->font = TTF_OpenFont(fonts[i], 16);",
+  "  return w;",
+  "}",
+  "static void vela_ui_color(SDL_Renderer *renderer, double color) {",
+  "  int c = (int)color;",
+  "  SDL_SetRenderDrawColor(renderer, (c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, 255);",
+  "}",
+  "static void vela_ui_frame(VelaWindow *w, double color) {",
+  "  if (!w || !w->renderer) return;",
+  "  vela_ui_color(w->renderer, color);",
+  "  SDL_RenderClear(w->renderer);",
+  "}",
+  "static void vela_ui_rect(VelaWindow *w, double x, double y, double width, double height, double color) {",
+  "  if (!w || !w->renderer) return;",
+  "  vela_ui_color(w->renderer, color);",
+  "  SDL_Rect rect = { (int)x, (int)y, (int)width, (int)height };",
+  "  SDL_RenderFillRect(w->renderer, &rect);",
+  "}",
+  "static void vela_ui_rect_alpha(VelaWindow *w, double x, double y, double width, double height, double color, double alpha) {",
+  "  if (!w || !w->renderer) return;",
+  "  int c = (int)color;",
+  "  SDL_SetRenderDrawBlendMode(w->renderer, SDL_BLENDMODE_BLEND);",
+  "  SDL_SetRenderDrawColor(w->renderer, (c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, (Uint8)(int)alpha);",
+  "  SDL_Rect rect = { (int)x, (int)y, (int)width, (int)height };",
+  "  SDL_RenderFillRect(w->renderer, &rect);",
+  "  SDL_SetRenderDrawBlendMode(w->renderer, SDL_BLENDMODE_NONE);",
+  "}",
+  "static void vela_ui_circle(VelaWindow *w, double cx, double cy, double radius, double color) {",
+  "  if (!w || !w->renderer) return;",
+  "  vela_ui_color(w->renderer, color);",
+  "  int r = (int)radius;",
+  "  for (int dy = -r; dy <= r; dy++) {",
+  "    int dx = (int)(sqrt((double)(r * r - dy * dy)) + 0.5);",
+  "    SDL_Rect span = { (int)cx - dx, (int)cy + dy, dx * 2 + 1, 1 };",
+  "    SDL_RenderFillRect(w->renderer, &span);",
+  "  }",
+  "}",
+  "static void vela_ui_round_rect(VelaWindow *w, double x, double y, double width, double height, double radius, double color) {",
+  "  if (!w || !w->renderer) return;",
+  "  vela_ui_color(w->renderer, color);",
+  "  int left = (int)x, top = (int)y, wd = (int)width, ht = (int)height, r = (int)radius;",
+  "  if (r > wd / 2) r = wd / 2;",
+  "  if (r > ht / 2) r = ht / 2;",
+  "  SDL_Rect middle = { left, top + r, wd, ht - 2 * r };",
+  "  SDL_RenderFillRect(w->renderer, &middle);",
+  "  for (int dy = 0; dy < r; dy++) {",
+  "    int dx = (int)(sqrt((double)(r * r - (r - dy) * (r - dy))) + 0.5);",
+  "    SDL_Rect topSpan = { left + r - dx, top + dy, wd - 2 * (r - dx), 1 };",
+  "    SDL_RenderFillRect(w->renderer, &topSpan);",
+  "    SDL_Rect bottomSpan = { left + r - dx, top + ht - 1 - dy, wd - 2 * (r - dx), 1 };",
+  "    SDL_RenderFillRect(w->renderer, &bottomSpan);",
+  "  }",
+  "}",
+  "static void vela_ui_text(VelaWindow *w, double x, double y, const char *text, double color) {",
+  "  if (!w || !w->renderer || !w->font) return;",
+  "  int c = (int)color;",
+  "  SDL_Color sdl = { (Uint8)((c >> 16) & 0xFF), (Uint8)((c >> 8) & 0xFF), (Uint8)(c & 0xFF), 255 };",
+  "  SDL_Surface *surface = TTF_RenderUTF8_Blended(w->font, text, sdl);",
+  "  if (!surface) return;",
+  "  SDL_Texture *texture = SDL_CreateTextureFromSurface(w->renderer, surface);",
+  "  if (texture) {",
+  "    SDL_Rect dst = { (int)x, (int)y, surface->w, surface->h };",
+  "    SDL_RenderCopy(w->renderer, texture, NULL, &dst);",
+  "    SDL_DestroyTexture(texture);",
+  "  }",
+  "  SDL_FreeSurface(surface);",
+  "}",
+  "static void vela_ui_present(VelaWindow *w) { if (w && w->renderer) SDL_RenderPresent(w->renderer); }",
+  "static double vela_ui_poll(VelaWindow *w) {",
+  "  (void)w;",
+  "  SDL_Event event;",
+  "  while (SDL_PollEvent(&event)) {",
+  "    if (event.type == SDL_QUIT) return 1;",
+  "    if (event.type == SDL_KEYDOWN) return 2;",
+  "    if (event.type == SDL_MOUSEBUTTONDOWN) return 3;",
+  "  }",
+  "  return 0;",
+  "}",
+  "static double vela_ui_mouse_x(void) { int x = 0, y = 0; SDL_GetMouseState(&x, &y); return x; }",
+  "static double vela_ui_mouse_y(void) { int x = 0, y = 0; SDL_GetMouseState(&x, &y); return y; }",
+  "static double vela_ui_mouse_down(void) { int x = 0, y = 0; return SDL_GetMouseState(&x, &y) != 0; }",
+  "static double vela_ui_width(VelaWindow *w) { int width = 0, height = 0; if (w && w->window) SDL_GetWindowSize(w->window, &width, &height); return width; }",
+  "static double vela_ui_height(VelaWindow *w) { int width = 0, height = 0; if (w && w->window) SDL_GetWindowSize(w->window, &width, &height); return height; }",
+  "static double vela_ui_pixel(VelaWindow *w, double x, double y) {",
+  "  if (!w || !w->renderer) return -1;",
+  "  SDL_Rect rect = { (int)x, (int)y, 1, 1 };",
+  "  Uint32 pixel = 0;",
+  "  if (SDL_RenderReadPixels(w->renderer, &rect, SDL_PIXELFORMAT_RGBA8888, &pixel, 4) != 0) return -1;",
+  "  static SDL_PixelFormat *format = NULL;",
+  "  if (!format) format = SDL_AllocFormat(SDL_PIXELFORMAT_RGBA8888);",
+  "  Uint8 r, g, b, a;",
+  "  SDL_GetRGBA(pixel, format, &r, &g, &b, &a);",
+  "  return (r << 16) | (g << 8) | b;",
+  "}",
+  "static bool vela_ui_save(VelaWindow *w, const char *path) {",
+  "  if (!w || !w->renderer) return false;",
+  "  int width = 0, height = 0;",
+  "  SDL_GetRendererOutputSize(w->renderer, &width, &height);",
+  "  SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, SDL_PIXELFORMAT_RGBA8888);",
+  "  if (!surface) return false;",
+  "  if (SDL_RenderReadPixels(w->renderer, NULL, SDL_PIXELFORMAT_RGBA8888, surface->pixels, surface->pitch) != 0) { SDL_FreeSurface(surface); return false; }",
+  "  bool ok = IMG_SavePNG(surface, path) == 0;",
+  "  SDL_FreeSurface(surface);",
+  "  return ok;",
+  "}",
+];
+
 /** Renders a Vela string as a C string literal. */
 function cStringLiteral(value: string): string {
   let out = '"';
@@ -264,10 +390,14 @@ export function cTypeOf(type: Type | undefined): string {
       return "int";
     case "process":
       return "int";
+    case "window":
+      return "VelaWindow *";
     case "arc":
       return `A_${mangleType(type)}`;
     case "channel":
       return `C_${mangleType(type)}`;
+    case "vec":
+      return `V_${mangleType(type)}`;
     case "error":
       return "double";
   }
@@ -333,10 +463,14 @@ export class CodeGenerator {
   private readonly arcInstances = new Map<string, Type>();
   /** Monomorphized Channel<T> instantiations. */
   private readonly channelInstances = new Map<string, Type>();
+  /** Monomorphized Vec<T> instantiations. */
+  private readonly vecInstances = new Map<string, Type>();
   /** Type parameter mapping of the instantiation currently being emitted. */
   private mapping = new Map<string, Type>();
   /** Counter for unique C temporaries. */
   private temporaries = 0;
+  /** True when the program uses the `ui` SDL shim. */
+  private usesUI = false;
   /** Return type of the function being emitted, for `?`. */
   private currentReturn: Type | undefined;
 
@@ -373,6 +507,9 @@ export class CodeGenerator {
 
     const writer = new Writer();
     for (const line of PRELUDE) writer.line(line);
+    if (this.usesUI) {
+      for (const line of UI_PRELUDE) writer.line(line);
+    }
     this.emitHandleTypedefs(writer);
     this.emitTypes(writer);
     this.emitHandleImpls(writer);
@@ -392,7 +529,13 @@ export class CodeGenerator {
 
   /** Emits the monomorphized Arc<T> control blocks and their atomic helpers. */
   private emitHandleTypedefs(writer: Writer): void {
-    if (this.arcInstances.size === 0 && this.channelInstances.size === 0) return;
+    if (
+      this.arcInstances.size === 0 &&
+      this.channelInstances.size === 0 &&
+      this.vecInstances.size === 0
+    ) {
+      return;
+    }
     writer.line("");
     for (const type of this.arcInstances.values()) {
       const name = `A_${mangleType(type)}`;
@@ -400,6 +543,10 @@ export class CodeGenerator {
     }
     for (const type of this.channelInstances.values()) {
       const name = `C_${mangleType(type)}`;
+      writer.line(`typedef struct ${name} *${name};`);
+    }
+    for (const type of this.vecInstances.values()) {
+      const name = `V_${mangleType(type)}`;
       writer.line(`typedef struct ${name} *${name};`);
     }
   }
@@ -445,6 +592,29 @@ export class CodeGenerator {
         writer.line(
           `static ${value} v_channel_receive_${suffix}(${name} ch) { pthread_mutex_lock(&ch->mutex); while (!ch->has_value) { pthread_cond_wait(&ch->full, &ch->mutex); } ${value} value = ch->value; ch->has_value = false; pthread_cond_signal(&ch->empty); pthread_mutex_unlock(&ch->mutex); return value; }`,
         );
+      }
+    }
+    if (this.vecInstances.size > 0) {
+      writer.line("");
+      for (const type of this.vecInstances.values()) {
+        if (type.kind !== "vec") continue;
+        const suffix = mangleType(type);
+        const name = `V_${suffix}`;
+        const value = cTypeOf(type.inner);
+        writer.line(`struct ${name} { ${value} *items; long length; long capacity; };`);
+        writer.line(
+          `static ${name} v_vec_new_${suffix}(void) { ${name} v = malloc(sizeof *v); v->items = NULL; v->length = 0; v->capacity = 0; return v; }`,
+        );
+        writer.line(
+          `static void v_vec_push_${suffix}(${name} v, ${value} item) { if (v->length == v->capacity) { v->capacity = v->capacity == 0 ? 4 : v->capacity * 2; v->items = realloc(v->items, sizeof(${value}) * (size_t)v->capacity); } v->items[v->length++] = item; }`,
+        );
+        writer.line(
+          `static ${value} v_vec_get_${suffix}(${name} v, double index) { long i = (long)index; if (i < 0 || i >= v->length) { ${value} zero = { 0 }; return zero; } return v->items[i]; }`,
+        );
+        writer.line(
+          `static void v_vec_set_${suffix}(${name} v, double index, ${value} item) { long i = (long)index; if (i < 0 || i >= v->length) return; v->items[i] = item; }`,
+        );
+        writer.line(`static double v_vec_length_${suffix}(${name} v) { return (double)v->length; }`);
       }
     }
   }
@@ -512,6 +682,12 @@ export class CodeGenerator {
           this.recordConcreteType(type.inner);
         }
         return;
+      case "vec":
+        if (!this.vecInstances.has(mangleType(type))) {
+          this.vecInstances.set(mangleType(type), type);
+          this.recordConcreteType(type.inner);
+        }
+        return;
       case "function":
         for (const param of type.params) this.recordConcreteType(param);
         this.recordConcreteType(type.returnType);
@@ -572,6 +748,13 @@ export class CodeGenerator {
         this.collectExpression(expression.operand, mapping);
         return;
       case "call": {
+        if (
+          expression.callee.kind === "member" &&
+          expression.callee.object.kind === "identifier" &&
+          expression.callee.object.name === "ui"
+        ) {
+          this.usesUI = true;
+        }
         this.collectExpression(expression.callee, mapping);
         for (const arg of expression.args) this.collectExpression(arg, mapping);
         if (
@@ -984,6 +1167,10 @@ export class CodeGenerator {
       case "call":
         return this.call(expression);
       case "member": {
+        if (expression.object.kind === "identifier" && expression.object.name === "ui") {
+          this.error("ui functions can only be called", expression.span);
+          return "0";
+        }
         const objectType = substitute(
           this.types.get(expression.object) ?? ERROR_TYPE,
           this.mapping,
@@ -1018,8 +1205,19 @@ export class CodeGenerator {
     if (expression.callee.kind === "identifier" && expression.callee.name === "print") {
       return this.print(expression);
     }
-    if (expression.callee.kind === "member" && expression.callee.object.kind === "identifier" && expression.callee.object.name === "thread") {
+    if (
+      expression.callee.kind === "member" &&
+      expression.callee.object.kind === "identifier" &&
+      expression.callee.object.name === "thread"
+    ) {
       return this.threadCall(expression, expression.callee.property);
+    }
+    if (
+      expression.callee.kind === "member" &&
+      expression.callee.object.kind === "identifier" &&
+      expression.callee.object.name === "ui"
+    ) {
+      return this.uiCall(expression, expression.callee.property);
     }
     if (
       expression.callee.kind === "member" &&
@@ -1084,6 +1282,46 @@ export class CodeGenerator {
           return `v_channel_send_${suffix}(${receiver}, ${value})`;
         }
         return `v_channel_receive_${suffix}(${receiver})`;
+      }
+    }
+    if (expression.callee.kind === "identifier" && expression.callee.name === "vec") {
+      const type = substitute(this.types.get(expression) ?? ERROR_TYPE, this.mapping);
+      if (type.kind === "vec") {
+        if (type.inner.kind === "error") {
+          this.error("cannot infer the vec element type", expression.span);
+          return "0";
+        }
+        return `v_vec_new_${mangleType(type)}()`;
+      }
+    }
+    if (
+      expression.callee.kind === "member" &&
+      (expression.callee.property === "push" ||
+        expression.callee.property === "get" ||
+        expression.callee.property === "set" ||
+        expression.callee.property === "length")
+    ) {
+      const objectType = substitute(
+        this.types.get(expression.callee.object) ?? ERROR_TYPE,
+        this.mapping,
+      );
+      if (objectType.kind === "vec") {
+        const suffix = mangleType(objectType);
+        const receiver = this.expression(expression.callee.object);
+        if (expression.callee.property === "push") {
+          const value = expression.args[0] ? this.expression(expression.args[0]) : "0";
+          return `v_vec_push_${suffix}(${receiver}, ${value})`;
+        }
+        if (expression.callee.property === "get") {
+          const index = expression.args[0] ? this.expression(expression.args[0]) : "0";
+          return `v_vec_get_${suffix}(${receiver}, ${index})`;
+        }
+        if (expression.callee.property === "set") {
+          const index = expression.args[0] ? this.expression(expression.args[0]) : "0";
+          const value = expression.args[1] ? this.expression(expression.args[1]) : "0";
+          return `v_vec_set_${suffix}(${receiver}, ${index}, ${value})`;
+        }
+        return `v_vec_length_${suffix}(${receiver})`;
       }
     }
     if (expression.callee.kind === "identifier" && expression.callee.name === "mutex") {
@@ -1240,6 +1478,49 @@ export class CodeGenerator {
       value.callee.kind === "identifier" &&
       value.callee.name === "mutex"
     );
+  }
+
+  /** Lowers `ui.*` calls to the SDL shim. */
+  private uiCall(expression: Extract<Expression, { kind: "call" }>, property: string): string {
+    const args = expression.args.map((arg) => this.expression(arg));
+    const arg = (index: number, fallback: string): string => args[index] ?? fallback;
+    switch (property) {
+      case "window":
+        return `vela_ui_window(${arg(0, "0")}, ${arg(1, "0")}, ${arg(2, '""')})`;
+      case "frame":
+        return `vela_ui_frame(${arg(0, "0")}, ${arg(1, "0")})`;
+      case "rect":
+        return `vela_ui_rect(${arg(0, "0")}, ${arg(1, "0")}, ${arg(2, "0")}, ${arg(3, "0")}, ${arg(4, "0")}, ${arg(5, "0")})`;
+      case "rectA":
+        return `vela_ui_rect_alpha(${arg(0, "0")}, ${arg(1, "0")}, ${arg(2, "0")}, ${arg(3, "0")}, ${arg(4, "0")}, ${arg(5, "0")}, ${arg(6, "255")})`;
+      case "circle":
+        return `vela_ui_circle(${arg(0, "0")}, ${arg(1, "0")}, ${arg(2, "0")}, ${arg(3, "0")}, ${arg(4, "0")})`;
+      case "roundRect":
+        return `vela_ui_round_rect(${arg(0, "0")}, ${arg(1, "0")}, ${arg(2, "0")}, ${arg(3, "0")}, ${arg(4, "0")}, ${arg(5, "0")}, ${arg(6, "0")})`;
+      case "text":
+        return `vela_ui_text(${arg(0, "0")}, ${arg(1, "0")}, ${arg(2, "0")}, ${arg(3, '""')}, ${arg(4, "0")})`;
+      case "present":
+        return `vela_ui_present(${arg(0, "0")})`;
+      case "poll":
+        return `vela_ui_poll(${arg(0, "0")})`;
+      case "pixel":
+        return `vela_ui_pixel(${arg(0, "0")}, ${arg(1, "0")}, ${arg(2, "0")})`;
+      case "save":
+        return `vela_ui_save(${arg(0, "0")}, ${arg(1, '""')})`;
+      case "mouseX":
+        return "vela_ui_mouse_x()";
+      case "mouseY":
+        return "vela_ui_mouse_y()";
+      case "mouseDown":
+        return "vela_ui_mouse_down()";
+      case "width":
+        return `vela_ui_width(${arg(0, "0")})`;
+      case "height":
+        return `vela_ui_height(${arg(0, "0")})`;
+      default:
+        this.error(`unknown ui operation '${property}'`, expression.span);
+        return "0";
+    }
   }
 
   /** Lowers `thread.spawn`/`thread.join` to pthreads. */
