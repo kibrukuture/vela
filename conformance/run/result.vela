@@ -1,0 +1,12 @@
+fn parsePositive(n: number): Result<number, string> {
+  if (n <= 0) { return Err("not positive"); }
+  return Ok(n);
+}
+
+fn double(n: number): Result<number, string> {
+  let v = parsePositive(n)?;
+  return Ok(v * 2);
+}
+
+print(match double(21) { Ok(v) => v, Err(e) => -1 });
+print(match double(-2) { Ok(v) => v, Err(e) => -2 });

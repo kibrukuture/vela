@@ -1,0 +1,9 @@
+interface Point { x: number; y: number }
+
+fn dist2(p: Point): number {
+  return p.x * p.x + p.y * p.y;
+}
+
+let origin = Point { x: 3, y: 4 };
+print(origin.x);
+print(dist2(origin));

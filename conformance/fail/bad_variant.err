@@ -1,0 +1,2 @@
+enum 'E' has no variant 'Missing'
+match is not exhaustive: add a wildcard arm

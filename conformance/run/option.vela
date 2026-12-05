@@ -1,0 +1,12 @@
+fn half(n: number): Option<number> {
+  if (n % 2 != 0) { return None; }
+  return Some(n / 2);
+}
+
+fn quarter(n: number): Option<number> {
+  let h = half(n)?;
+  return half(h);
+}
+
+print(match quarter(8) { Some(v) => v, None => -1 });
+print(match quarter(3) { Some(v) => v, None => -1 });

@@ -1,0 +1,5 @@
+enum E { A }
+
+fn f(e: E): number {
+  return match e { Missing => 0 };
+}

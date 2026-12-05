@@ -1,0 +1,1286 @@
+import type { Diagnostic } from "./diagnostics";
+import { diagnostic } from "./diagnostics";
+import {
+  inferType,
+  substitute,
+  typeToString,
+  type EnumType,
+  type InterfaceType,
+  type Type,
+} from "./checker";
+import type {
+  BlockStatement,
+  EnumDeclaration,
+  Expression,
+  FunctionDeclaration,
+  IfStatement,
+  InterfaceDeclaration,
+  LetStatement,
+  MatchArm,
+  MatchExpression,
+  Pattern,
+  Program,
+  Statement,
+  WhileStatement,
+} from "./ast";
+
+export interface CodegenResult {
+  code: string;
+  diagnostics: Diagnostic[];
+}
+
+const ERROR_TYPE: Type = { kind: "error" };
+
+/** Small line-oriented buffer that handles indentation. */
+class Writer {
+  private readonly lines: string[] = [];
+
+  line(text = "", depth = 0): void {
+    this.lines.push(`${"  ".repeat(depth)}${text}`);
+  }
+
+  toString(): string {
+    return `${this.lines.join("\n")}\n`;
+  }
+}
+
+const PRELUDE: string[] = [
+  "#include <stdbool.h>",
+  "#include <stdio.h>",
+  "#include <stdlib.h>",
+  "#include <string.h>",
+  "#include <math.h>",
+  "#include <stdatomic.h>",
+  "#include <pthread.h>",
+  "#include <time.h>",
+  "#include <sys/socket.h>",
+  "#include <netinet/in.h>",
+  "#include <arpa/inet.h>",
+  "#include <unistd.h>",
+  "",
+  'static void vela_print_number(double value) { printf("%g\\n", value); }',
+  'static void vela_print_string(const char *value) { printf("%s\\n", value); }',
+  'static void vela_print_bool(bool value) { printf("%s\\n", value ? "true" : "false"); }',
+  'static void vela_eprint(const char *value) { fprintf(stderr, "%s\\n", value); }',
+  'static const char *vela_read_file(const char *path) {',
+  '  FILE *file = fopen(path, "rb");',
+  '  if (!file) return "";',
+  '  fseek(file, 0, SEEK_END);',
+  "  long size = ftell(file);",
+  "  fseek(file, 0, SEEK_SET);",
+  "  char *buffer = malloc((size_t)size + 1);",
+  '  if (!buffer) { fclose(file); return ""; }',
+  "  size_t read = fread(buffer, 1, (size_t)size, file);",
+  "  buffer[read] = 0;",
+  "  fclose(file);",
+  "  return buffer;",
+  "}",
+  'static bool vela_write_file(const char *path, const char *content) {',
+  '  FILE *file = fopen(path, "wb");',
+  "  if (!file) return false;",
+  "  bool ok = fputs(content, file) >= 0;",
+  "  fclose(file);",
+  "  return ok;",
+  "}",
+  'static bool vela_file_exists(const char *path) {',
+  '  FILE *file = fopen(path, "rb");',
+  "  if (!file) return false;",
+  "  fclose(file);",
+  "  return true;",
+  "}",
+  'static const char *vela_read_line(void) {',
+  "  static char buffer[4096];",
+  "  if (!fgets(buffer, sizeof buffer, stdin)) return \"\";",
+  "  size_t len = strlen(buffer);",
+  '  while (len > 0 && (buffer[len - 1] == \'\\n\' || buffer[len - 1] == \'\\r\')) buffer[--len] = 0;',
+  "  return buffer;",
+  "}",
+  "static int vela_argc;",
+  "static char **vela_argv;",
+  "static int vela_arg_count(void) { return vela_argc; }",
+  'static const char *vela_arg(double index) { int i = (int)index; return i >= 0 && i < vela_argc ? vela_argv[i] : ""; }',
+  "static double vela_now(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1000000.0; }",
+  "static void vela_sleep(double ms) { struct timespec ts; ts.tv_sec = (time_t)(ms / 1000.0); ts.tv_nsec = (long)((ms - (double)ts.tv_sec * 1000.0) * 1000000.0); nanosleep(&ts, NULL); }",
+  "static int vela_tcp_listen(int port) {",
+  "  int fd = socket(AF_INET, SOCK_STREAM, 0);",
+  "  if (fd < 0) return -1;",
+  "  int yes = 1;",
+  "  setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);",
+  "  struct sockaddr_in addr;",
+  "  memset(&addr, 0, sizeof addr);",
+  "  addr.sin_family = AF_INET;",
+  "  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);",
+  "  addr.sin_port = htons((uint16_t)port);",
+  "  if (bind(fd, (struct sockaddr *)&addr, sizeof addr) != 0) { close(fd); return -1; }",
+  "  if (listen(fd, 16) != 0) { close(fd); return -1; }",
+  "  return fd;",
+  "}",
+  "static int vela_tcp_connect(int port) {",
+  "  int fd = socket(AF_INET, SOCK_STREAM, 0);",
+  "  if (fd < 0) return -1;",
+  "  struct sockaddr_in addr;",
+  "  memset(&addr, 0, sizeof addr);",
+  "  addr.sin_family = AF_INET;",
+  "  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);",
+  "  addr.sin_port = htons((uint16_t)port);",
+  "  if (connect(fd, (struct sockaddr *)&addr, sizeof addr) != 0) { close(fd); return -1; }",
+  "  return fd;",
+  "}",
+  "static int vela_tcp_accept(int fd) { return accept(fd, NULL, NULL); }",
+  'static bool vela_tcp_send(int fd, const char *message) { return send(fd, message, strlen(message), 0) >= 0; }',
+  "static const char *vela_tcp_receive(int fd) {",
+  "  static char buffer[4096];",
+  "  ssize_t n = recv(fd, buffer, sizeof buffer - 1, 0);",
+  '  if (n <= 0) return "";',
+  "  buffer[n] = 0;",
+  "  return buffer;",
+  "}",
+  "static void vela_tcp_close(int fd) { close(fd); }",
+];
+
+/** Renders a Vela string as a C string literal. */
+function cStringLiteral(value: string): string {
+  let out = '"';
+  for (const ch of value) {
+    switch (ch) {
+      case '"':
+        out += '\\"';
+        break;
+      case "\\":
+        out += "\\\\";
+        break;
+      case "\n":
+        out += "\\n";
+        break;
+      case "\t":
+        out += "\\t";
+        break;
+      case "\r":
+        out += "\\r";
+        break;
+      case "\0":
+        out += "\\0";
+        break;
+      default:
+        out += ch;
+    }
+  }
+  return `${out}"`;
+}
+
+/** Stable C-safe encoding of a type, used to mangle instantiation names. */
+function mangleType(type: Type): string {
+  return typeToString(type).replace(/[^A-Za-z0-9]/g, "_");
+}
+
+function structName(type: InterfaceType | EnumType): string {
+  return `S_${mangleType(type)}`;
+}
+
+/** Maps a Vela type to its C representation. */
+export function cTypeOf(type: Type | undefined): string {
+  if (!type) return "double";
+  switch (type.kind) {
+    case "number":
+      return "double";
+    case "bool":
+      return "bool";
+    case "string":
+      return "const char *";
+    case "void":
+      return "void";
+    case "interface":
+      return structName(type);
+    case "enum":
+      return structName(type);
+    case "reference":
+      return `${cTypeOf(type.to)} *`;
+    case "function":
+      return "void *";
+    case "typeParam":
+      return "double";
+    case "thread":
+      return "pthread_t";
+    case "mutex":
+      return "pthread_mutex_t";
+    case "socket":
+      return "int";
+    case "arc":
+      return `A_${mangleType(type)}`;
+    case "channel":
+      return `C_${mangleType(type)}`;
+    case "error":
+      return "double";
+  }
+}
+
+interface InterfaceInstance {
+  key: string;
+  declaration: InterfaceDeclaration;
+  type: InterfaceType;
+  mapping: Map<string, Type>;
+}
+
+interface EnumInstance {
+  key: string;
+  declaration: EnumDeclaration;
+  type: EnumType;
+  mapping: Map<string, Type>;
+}
+
+interface VariantInfo {
+  name: string;
+  enumName: string;
+  index: number;
+  hasPayload: boolean;
+}
+
+interface StructField {
+  name: string;
+  type: Type;
+}
+
+interface StructDef {
+  key: string;
+  kind: "interface" | "enum";
+  fields: StructField[];
+  span: { line: number; column: number };
+}
+
+interface FunctionInstance {
+  key: string;
+  declaration: FunctionDeclaration;
+  mapping: Map<string, Type>;
+}
+
+/** Lowers a type-checked Vela program to C, monomorphizing generics. */
+export function generateC(program: Program, types: ReadonlyMap<object, Type>): CodegenResult {
+  return new CodeGenerator(types).generate(program);
+}
+
+export class CodeGenerator {
+  private readonly types: ReadonlyMap<object, Type>;
+  private readonly diagnostics: Diagnostic[] = [];
+  private readonly interfaceDecls = new Map<string, InterfaceDeclaration>();
+  private readonly enumDecls = new Map<string, EnumDeclaration>();
+  private readonly functionDecls = new Map<string, FunctionDeclaration>();
+  private readonly interfaceInstances = new Map<string, InterfaceInstance>();
+  private readonly enumInstances = new Map<string, EnumInstance>();
+  private readonly variantInfo = new Map<string, VariantInfo>();
+  /** Functions started through `thread.spawn`, which need C entry wrappers. */
+  private readonly spawnTargets = new Set<string>();
+  private readonly functionInstances = new Map<string, FunctionInstance>();
+  /** Monomorphized Arc<T> instantiations. */
+  private readonly arcInstances = new Map<string, Type>();
+  /** Monomorphized Channel<T> instantiations. */
+  private readonly channelInstances = new Map<string, Type>();
+  /** Type parameter mapping of the instantiation currently being emitted. */
+  private mapping = new Map<string, Type>();
+  /** Counter for unique C temporaries. */
+  private temporaries = 0;
+  /** Return type of the function being emitted, for `?`. */
+  private currentReturn: Type | undefined;
+
+  constructor(types: ReadonlyMap<object, Type>) {
+    this.types = types;
+  }
+
+  generate(program: Program): CodegenResult {
+    for (const statement of program.statements) {
+      if (statement.kind === "interface") {
+        this.interfaceDecls.set(statement.name, statement);
+      } else if (statement.kind === "fn") {
+        this.functionDecls.set(statement.name, statement);
+      } else if (statement.kind === "enum") {
+        this.enumDecls.set(statement.name, statement);
+        statement.variants.forEach((variant, index) => {
+          if (!this.variantInfo.has(variant.name)) {
+            this.variantInfo.set(variant.name, {
+              name: variant.name,
+              enumName: statement.name,
+              index,
+              hasPayload: variant.payload !== undefined,
+            });
+          }
+        });
+      }
+    }
+
+    // Discover every reachable instantiation starting from top-level code.
+    for (const statement of program.statements) {
+      if (statement.kind === "fn" || statement.kind === "interface") continue;
+      this.collectStatement(statement, new Map());
+    }
+
+    const writer = new Writer();
+    for (const line of PRELUDE) writer.line(line);
+    this.emitHandleTypedefs(writer);
+    this.emitTypes(writer);
+    this.emitHandleImpls(writer);
+    this.emitPrototypes(writer);
+    this.emitThreadWrappers(writer);
+    this.emitGlobals(program, writer);
+    this.emitFunctions(writer);
+    this.emitMain(program, writer);
+    return { code: writer.toString(), diagnostics: this.diagnostics };
+  }
+
+  // --------------------------------------------------------------- helpers
+
+  private error(message: string, span: { line: number; column: number }): void {
+    this.diagnostics.push(diagnostic("error", message, span));
+  }
+
+  /** Emits the monomorphized Arc<T> control blocks and their atomic helpers. */
+  private emitHandleTypedefs(writer: Writer): void {
+    if (this.arcInstances.size === 0 && this.channelInstances.size === 0) return;
+    writer.line("");
+    for (const type of this.arcInstances.values()) {
+      const name = `A_${mangleType(type)}`;
+      writer.line(`typedef struct ${name} *${name};`);
+    }
+    for (const type of this.channelInstances.values()) {
+      const name = `C_${mangleType(type)}`;
+      writer.line(`typedef struct ${name} *${name};`);
+    }
+  }
+
+  /** Definitions of the heap handles, after the structs they may contain. */
+  private emitHandleImpls(writer: Writer): void {
+    if (this.arcInstances.size > 0) {
+      writer.line("");
+      for (const type of this.arcInstances.values()) {
+        if (type.kind !== "arc") continue;
+        const suffix = mangleType(type);
+        const name = `A_${suffix}`;
+        const value = cTypeOf(type.inner);
+        writer.line(`struct ${name} { _Atomic long refs; ${value} value; };`);
+        writer.line(
+          `static ${name} v_arc_new_${suffix}(${value} value) { ${name} a = malloc(sizeof *a); atomic_init(&a->refs, 1); a->value = value; return a; }`,
+        );
+        writer.line(
+          `static ${name} v_arc_clone_${suffix}(${name} a) { atomic_fetch_add(&a->refs, 1); return a; }`,
+        );
+        writer.line(`static ${value} v_arc_get_${suffix}(${name} a) { return a->value; }`);
+        writer.line(
+          `static void v_arc_drop_${suffix}(${name} a) { if (atomic_fetch_sub(&a->refs, 1) == 1) { free(a); } }`,
+        );
+      }
+    }
+    if (this.channelInstances.size > 0) {
+      writer.line("");
+      for (const type of this.channelInstances.values()) {
+        if (type.kind !== "channel") continue;
+        const suffix = mangleType(type);
+        const name = `C_${suffix}`;
+        const value = cTypeOf(type.inner);
+        writer.line(
+          `struct ${name} { pthread_mutex_t mutex; pthread_cond_t full; pthread_cond_t empty; bool has_value; ${value} value; };`,
+        );
+        writer.line(
+          `static ${name} v_channel_new_${suffix}(void) { ${name} ch = malloc(sizeof *ch); pthread_mutex_init(&ch->mutex, NULL); pthread_cond_init(&ch->full, NULL); pthread_cond_init(&ch->empty, NULL); ch->has_value = false; return ch; }`,
+        );
+        writer.line(
+          `static void v_channel_send_${suffix}(${name} ch, ${value} value) { pthread_mutex_lock(&ch->mutex); while (ch->has_value) { pthread_cond_wait(&ch->empty, &ch->mutex); } ch->value = value; ch->has_value = true; pthread_cond_signal(&ch->full); pthread_mutex_unlock(&ch->mutex); }`,
+        );
+        writer.line(
+          `static ${value} v_channel_receive_${suffix}(${name} ch) { pthread_mutex_lock(&ch->mutex); while (!ch->has_value) { pthread_cond_wait(&ch->full, &ch->mutex); } ${value} value = ch->value; ch->has_value = false; pthread_cond_signal(&ch->empty); pthread_mutex_unlock(&ch->mutex); return value; }`,
+        );
+      }
+    }
+  }
+
+  private cType(type: Type | undefined): string {
+    return cTypeOf(substitute(type ?? ERROR_TYPE, this.mapping));
+  }
+
+  private typeOf(expression: Expression, mapping: ReadonlyMap<string, Type>): Type {
+    return substitute(this.types.get(expression) ?? ERROR_TYPE, mapping);
+  }
+
+  // ------------------------------------------------------------ collection
+
+  private recordType(type: Type | undefined, mapping: ReadonlyMap<string, Type>): void {
+    if (!type) return;
+    this.recordConcreteType(substitute(type, mapping));
+  }
+
+  private recordConcreteType(type: Type): void {
+    switch (type.kind) {
+      case "interface": {
+        const key = structName(type);
+        if (this.interfaceInstances.has(key)) return;
+        const declaration = this.interfaceDecls.get(type.name);
+        if (!declaration) return;
+        const mapping = new Map<string, Type>();
+        (declaration.typeParams ?? []).forEach((param, i) => {
+          mapping.set(param.name, type.args[i] ?? ERROR_TYPE);
+        });
+        this.interfaceInstances.set(key, { key, declaration, type, mapping });
+        for (const field of declaration.fields) {
+          this.recordConcreteType(substitute(this.types.get(field) ?? ERROR_TYPE, mapping));
+        }
+        return;
+      }
+      case "enum": {
+        const key = structName(type);
+        if (this.enumInstances.has(key)) return;
+        const declaration = this.enumDecls.get(type.name);
+        if (!declaration) return;
+        const mapping = new Map<string, Type>();
+        (declaration.typeParams ?? []).forEach((param, i) => {
+          mapping.set(param.name, type.args[i] ?? ERROR_TYPE);
+        });
+        this.enumInstances.set(key, { key, declaration, type, mapping });
+        for (const variant of declaration.variants) {
+          if (!variant.payload) continue;
+          this.recordConcreteType(substitute(this.types.get(variant) ?? ERROR_TYPE, mapping));
+        }
+        return;
+      }
+      case "reference":
+        this.recordConcreteType(type.to);
+        return;
+      case "arc":
+        if (!this.arcInstances.has(mangleType(type))) {
+          this.arcInstances.set(mangleType(type), type);
+          this.recordConcreteType(type.inner);
+        }
+        return;
+      case "channel":
+        if (!this.channelInstances.has(mangleType(type))) {
+          this.channelInstances.set(mangleType(type), type);
+          this.recordConcreteType(type.inner);
+        }
+        return;
+      case "function":
+        for (const param of type.params) this.recordConcreteType(param);
+        this.recordConcreteType(type.returnType);
+        return;
+      default:
+        return;
+    }
+  }
+
+  private collectStatement(statement: Statement, mapping: ReadonlyMap<string, Type>): void {
+    switch (statement.kind) {
+      case "let":
+        this.recordType(this.types.get(statement), mapping);
+        if (statement.value) this.collectExpression(statement.value, mapping);
+        return;
+      case "fn":
+      case "interface":
+        return;
+      case "return":
+        if (statement.value) this.collectExpression(statement.value, mapping);
+        return;
+      case "if":
+        this.collectExpression(statement.condition, mapping);
+        this.collectBlock(statement.thenBranch, mapping);
+        if (statement.elseBranch) {
+          if (statement.elseBranch.kind === "block") {
+            this.collectBlock(statement.elseBranch, mapping);
+          } else {
+            this.collectStatement(statement.elseBranch, mapping);
+          }
+        }
+        return;
+      case "while":
+        this.collectExpression(statement.condition, mapping);
+        this.collectBlock(statement.body, mapping);
+        return;
+      case "block":
+        this.collectBlock(statement, mapping);
+        return;
+      case "expression":
+        this.collectExpression(statement.expression, mapping);
+        return;
+    }
+  }
+
+  private collectBlock(block: BlockStatement, mapping: ReadonlyMap<string, Type>): void {
+    for (const statement of block.statements) this.collectStatement(statement, mapping);
+  }
+
+  private collectExpression(expression: Expression, mapping: ReadonlyMap<string, Type>): void {
+    this.recordType(this.types.get(expression), mapping);
+    switch (expression.kind) {
+      case "binary":
+        this.collectExpression(expression.left, mapping);
+        this.collectExpression(expression.right, mapping);
+        return;
+      case "unary":
+        this.collectExpression(expression.operand, mapping);
+        return;
+      case "call": {
+        this.collectExpression(expression.callee, mapping);
+        for (const arg of expression.args) this.collectExpression(arg, mapping);
+        if (
+          expression.callee.kind === "member" &&
+          expression.callee.object.kind === "identifier" &&
+          expression.callee.object.name === "thread" &&
+          expression.callee.property === "spawn"
+        ) {
+          const target = expression.args[0];
+          if (target?.kind === "identifier") {
+            this.spawnTargets.add(target.name);
+            const declaration = this.functionDecls.get(target.name);
+            if (declaration) this.recordFunction(declaration, new Map());
+          }
+          return;
+        }
+        if (expression.callee.kind !== "identifier") return;
+        if (expression.callee.name === "print") return;
+        const declaration = this.functionDecls.get(expression.callee.name);
+        const fnType = declaration ? this.types.get(declaration) : undefined;
+        if (!declaration || fnType?.kind !== "function") return;
+        const callMapping = new Map<string, Type>();
+        fnType.params.forEach((param, i) => {
+          const arg = expression.args[i];
+          if (arg) inferType(param, this.typeOf(arg, mapping), callMapping);
+        });
+        this.recordFunction(declaration, callMapping);
+        return;
+      }
+      case "member":
+        this.collectExpression(expression.object, mapping);
+        return;
+      case "object":
+        for (const field of expression.fields) this.collectExpression(field.value, mapping);
+        return;
+      case "match":
+        this.collectExpression(expression.value, mapping);
+        for (const arm of expression.arms) {
+          if (arm.body.kind === "block") this.collectBlock(arm.body, mapping);
+          else this.collectExpression(arm.body, mapping);
+        }
+        return;
+      case "try":
+        this.collectExpression(expression.value, mapping);
+        return;
+      case "arrow":
+        if (expression.body.kind === "block") this.collectBlock(expression.body, mapping);
+        else this.collectExpression(expression.body, mapping);
+        return;
+      default:
+        return;
+    }
+  }
+
+  private recordFunction(
+    declaration: FunctionDeclaration,
+    mapping: ReadonlyMap<string, Type>,
+  ): void {
+    const full = this.completeMapping(declaration, mapping);
+    const key = this.functionName(declaration, full);
+    if (this.functionInstances.has(key)) return;
+    if (this.functionInstances.size > 1000) {
+      this.error("instantiation limit exceeded", declaration.span);
+      return;
+    }
+    this.functionInstances.set(key, { key, declaration, mapping: full });
+    const fnType = this.types.get(declaration);
+    if (fnType?.kind === "function") {
+      for (const param of fnType.params) this.recordConcreteType(substitute(param, full));
+      this.recordConcreteType(substitute(fnType.returnType, full));
+    }
+    for (const statement of declaration.body.statements) {
+      this.collectStatement(statement, full);
+    }
+  }
+
+  private completeMapping(
+    declaration: FunctionDeclaration,
+    mapping: ReadonlyMap<string, Type>,
+  ): Map<string, Type> {
+    const result = new Map<string, Type>();
+    for (const param of declaration.typeParams ?? []) {
+      result.set(param.name, mapping.get(param.name) ?? ERROR_TYPE);
+    }
+    return result;
+  }
+
+  private functionName(
+    declaration: FunctionDeclaration,
+    mapping: ReadonlyMap<string, Type>,
+  ): string {
+    const typeParams = declaration.typeParams ?? [];
+    if (typeParams.length === 0) return `v_${declaration.name}`;
+    const args = typeParams.map((param) => mangleType(mapping.get(param.name) ?? ERROR_TYPE));
+    return `v_${declaration.name}_${args.join("_")}`;
+  }
+
+  // --------------------------------------------------------------- emission
+
+  private emitTypes(writer: Writer): void {
+    const defs = new Map<string, StructDef>();
+    for (const instance of this.interfaceInstances.values()) {
+      defs.set(instance.key, {
+        key: instance.key,
+        kind: "interface",
+        fields: instance.declaration.fields.map((field) => ({
+          name: `v_${field.name}`,
+          type: substitute(this.types.get(field) ?? ERROR_TYPE, instance.mapping),
+        })),
+        span: instance.declaration.span,
+      });
+    }
+    for (const instance of this.enumInstances.values()) {
+      const fields: StructField[] = [];
+      for (const variant of instance.declaration.variants) {
+        if (!variant.payload) continue;
+        fields.push({
+          name: `v_${variant.name}`,
+          type: substitute(this.types.get(variant) ?? ERROR_TYPE, instance.mapping),
+        });
+      }
+      defs.set(instance.key, {
+        key: instance.key,
+        kind: "enum",
+        fields,
+        span: instance.declaration.span,
+      });
+    }
+    if (defs.size === 0) return;
+
+    writer.line("");
+    for (const key of defs.keys()) writer.line(`typedef struct ${key} ${key};`);
+    for (const def of this.orderDefs(defs)) {
+      writer.line(`struct ${def.key} {`);
+      if (def.kind === "enum") writer.line("int tag;", 1);
+      if (def.kind === "interface") {
+        for (const field of def.fields) writer.line(`${cTypeOf(field.type)} ${field.name};`, 1);
+      } else if (def.fields.length > 0) {
+        writer.line("union {", 1);
+        for (const field of def.fields) writer.line(`${cTypeOf(field.type)} ${field.name};`, 2);
+        writer.line("} data;", 1);
+      }
+      writer.line("};");
+    }
+  }
+
+  /** Orders struct definitions so by-value field types are complete first. */
+  private orderDefs(defs: ReadonlyMap<string, StructDef>): StructDef[] {
+    const ordered: StructDef[] = [];
+    const visited = new Set<string>();
+    const visiting = new Set<string>();
+    const visit = (def: StructDef): void => {
+      if (visited.has(def.key)) return;
+      if (visiting.has(def.key)) {
+        this.error(`recursive type '${def.key}' has infinite size`, def.span);
+        return;
+      }
+      visiting.add(def.key);
+      for (const field of def.fields) {
+        for (const dependency of this.typeDependencies(field.type, defs)) visit(dependency);
+      }
+      visiting.delete(def.key);
+      visited.add(def.key);
+      ordered.push(def);
+    };
+    for (const def of defs.values()) visit(def);
+    return ordered;
+  }
+
+  private typeDependencies(type: Type, defs: ReadonlyMap<string, StructDef>): StructDef[] {
+    const dependencies: StructDef[] = [];
+    const walk = (current: Type): void => {
+      switch (current.kind) {
+        case "interface":
+        case "enum": {
+          const dependency = defs.get(structName(current));
+          if (dependency) dependencies.push(dependency);
+          for (const arg of current.args) walk(arg);
+          return;
+        }
+        case "reference":
+          walk(current.to);
+          return;
+        case "function":
+          for (const param of current.params) walk(param);
+          walk(current.returnType);
+          return;
+        default:
+          return;
+      }
+    };
+    walk(type);
+    return dependencies;
+  }
+
+  private signature(instance: FunctionInstance): string {
+    const { declaration, mapping } = instance;
+    const fnType = this.types.get(declaration);
+    const returnType =
+      fnType?.kind === "function"
+        ? cTypeOf(substitute(fnType.returnType, mapping))
+        : "void";
+    const params = declaration.params.map((param, i) => {
+      const type = fnType?.kind === "function" ? fnType.params[i] : undefined;
+      return `${cTypeOf(type ? substitute(type, mapping) : undefined)} v_${param.name}`;
+    });
+    return `${returnType} ${instance.key}(${params.length > 0 ? params.join(", ") : "void"})`;
+  }
+
+  private emitPrototypes(writer: Writer): void {
+    if (this.functionInstances.size === 0) return;
+    writer.line("");
+    for (const instance of this.functionInstances.values()) {
+      writer.line(`${this.signature(instance)};`);
+    }
+  }
+
+  /** pthread entry points for functions passed to `thread.spawn`. */
+  private emitThreadWrappers(writer: Writer): void {
+    if (this.spawnTargets.size === 0) return;
+    writer.line("");
+    for (const name of this.spawnTargets) {
+      writer.line(
+        `static void *v_thread_entry_${name}(void *arg) { (void)arg; v_${name}(); return NULL; }`,
+      );
+    }
+  }
+
+  private emitGlobals(program: Program, writer: Writer): void {
+    const globals = program.statements.filter(
+      (statement): statement is LetStatement => statement.kind === "let",
+    );
+    if (globals.length === 0) return;
+    writer.line("");
+    for (const global of globals) {
+      writer.line(`${cTypeOf(this.types.get(global))} v_${global.name};`);
+    }
+  }
+
+  private emitFunctions(writer: Writer): void {
+    for (const instance of this.functionInstances.values()) {
+      const saved = this.mapping;
+      const savedReturn = this.currentReturn;
+      this.mapping = instance.mapping;
+      const fnType = this.types.get(instance.declaration);
+      this.currentReturn =
+        fnType?.kind === "function"
+          ? substitute(fnType.returnType, instance.mapping)
+          : undefined;
+      writer.line("");
+      writer.line(`${this.signature(instance)} {`);
+      for (const statement of instance.declaration.body.statements) {
+        this.statement(statement, 1, writer);
+      }
+      writer.line("}");
+      this.mapping = saved;
+      this.currentReturn = savedReturn;
+    }
+  }
+
+  private emitMain(program: Program, writer: Writer): void {
+    this.mapping = new Map();
+    this.currentReturn = undefined;
+    writer.line("");
+    writer.line("int main(int argc, char **argv) {");
+    writer.line("  vela_argc = argc;", 1);
+    writer.line("  vela_argv = argv;", 1);
+    for (const statement of program.statements) {
+      if (statement.kind === "let") {
+        if (statement.value) {
+          if (this.isMutexInitializer(statement.value)) {
+            writer.line(`pthread_mutex_init(&v_${statement.name}, NULL);`, 1);
+          } else {
+            writer.line(`v_${statement.name} = ${this.expression(statement.value)};`, 1);
+          }
+        }
+      } else if (statement.kind !== "fn" && statement.kind !== "interface" && statement.kind !== "enum") {
+        this.statement(statement, 1, writer);
+      }
+    }
+    writer.line("  return 0;");
+    writer.line("}");
+  }
+
+  // ------------------------------------------------------------ statements
+
+  private statement(statement: Statement, depth: number, writer: Writer): void {
+    switch (statement.kind) {
+      case "let": {
+        const type = substitute(this.types.get(statement) ?? ERROR_TYPE, this.mapping);
+        if (type.kind === "void") {
+          this.error(`cannot store a void value in '${statement.name}'`, statement.span);
+        }
+        if (type.kind === "mutex" && this.isMutexInitializer(statement.value)) {
+          writer.line(`pthread_mutex_t v_${statement.name};`, depth);
+          writer.line(`pthread_mutex_init(&v_${statement.name}, NULL);`, depth);
+          return;
+        }
+        const declaration = `${cTypeOf(type)} v_${statement.name}`;
+        writer.line(
+          statement.value
+            ? `${declaration} = ${this.expression(statement.value)};`
+            : `${declaration};`,
+          depth,
+        );
+        return;
+      }
+      case "expression":
+        writer.line(`${this.expression(statement.expression)};`, depth);
+        return;
+      case "return":
+        writer.line(
+          statement.value ? `return ${this.expression(statement.value)};` : "return;",
+          depth,
+        );
+        return;
+      case "if":
+        this.writeIf(statement, depth, writer);
+        return;
+      case "while":
+        this.writeWhile(statement, depth, writer);
+        return;
+      case "block":
+        this.writeBlock(statement, depth, writer);
+        return;
+      case "fn":
+        this.error("nested function declarations are not supported", statement.span);
+        return;
+      case "interface":
+        return;
+      case "enum":
+        return;
+      case "import":
+        return;
+    }
+  }
+
+  private writeIf(statement: IfStatement, depth: number, writer: Writer): void {
+    writer.line(`if (${this.expression(statement.condition)}) {`, depth);
+    for (const inner of statement.thenBranch.statements) {
+      this.statement(inner, depth + 1, writer);
+    }
+    writer.line("}", depth);
+    if (statement.elseBranch) {
+      writer.line("else {", depth);
+      if (statement.elseBranch.kind === "block") {
+        for (const inner of statement.elseBranch.statements) {
+          this.statement(inner, depth + 1, writer);
+        }
+      } else {
+        this.statement(statement.elseBranch, depth + 1, writer);
+      }
+      writer.line("}", depth);
+    }
+  }
+
+  private writeWhile(statement: WhileStatement, depth: number, writer: Writer): void {
+    writer.line(`while (${this.expression(statement.condition)}) {`, depth);
+    for (const inner of statement.body.statements) {
+      this.statement(inner, depth + 1, writer);
+    }
+    writer.line("}", depth);
+  }
+
+  private writeBlock(block: BlockStatement, depth: number, writer: Writer): void {
+    writer.line("{", depth);
+    for (const inner of block.statements) this.statement(inner, depth + 1, writer);
+    writer.line("}", depth);
+  }
+
+  // ----------------------------------------------------------- expressions
+
+  private expression(expression: Expression): string {
+    switch (expression.kind) {
+      case "number":
+        return String(expression.value);
+      case "string":
+        return cStringLiteral(expression.value);
+      case "boolean":
+        return expression.value ? "true" : "false";
+      case "identifier": {
+        const variant = this.variantInfo.get(expression.name);
+        if (variant) {
+          if (variant.hasPayload) {
+            this.error(`variant '${expression.name}' must be called with a payload`, expression.span);
+            return "0";
+          }
+          const type = substitute(this.types.get(expression) ?? ERROR_TYPE, this.mapping);
+          if (type.kind !== "enum" || type.args.some((arg) => arg.kind === "error")) {
+            this.error(`cannot infer the type of '${expression.name}'`, expression.span);
+            return "0";
+          }
+          return `((${structName(type)}){ .tag = ${variant.index} })`;
+        }
+        if (this.functionDecls.has(expression.name)) {
+          this.error(
+            "functions are not first-class values in the C backend yet",
+            expression.span,
+          );
+          return "0";
+        }
+        return `v_${expression.name}`;
+      }
+      case "binary":
+        return this.binary(expression);
+      case "unary": {
+        const operand = this.expression(expression.operand);
+        return `(${expression.operator}${operand})`;
+      }
+      case "call":
+        return this.call(expression);
+      case "member": {
+        const objectType = substitute(
+          this.types.get(expression.object) ?? ERROR_TYPE,
+          this.mapping,
+        );
+        if (objectType.kind === "mutex") {
+          this.error("mutex methods can only be called", expression.span);
+          return "0";
+        }
+        return `${this.expression(expression.object)}.v_${expression.property}`;
+      }
+      case "object": {
+        const type = substitute(this.types.get(expression) ?? ERROR_TYPE, this.mapping);
+        const name = type.kind === "interface" ? structName(type) : "S_error";
+        const fields = expression.fields
+          .map((field) => `.v_${field.name} = ${this.expression(field.value)}`)
+          .join(", ");
+        return `((${name}){ ${fields} })`;
+      }
+      case "match":
+        return this.match(expression);
+      case "try":
+        return this.tryExpression(expression);
+      case "arrow":
+        this.error("arrow functions are not supported by the C backend yet", expression.span);
+        return "0";
+      case "error":
+        return "0";
+    }
+  }
+
+  private call(expression: Extract<Expression, { kind: "call" }>): string {
+    if (expression.callee.kind === "identifier" && expression.callee.name === "print") {
+      return this.print(expression);
+    }
+    if (expression.callee.kind === "member" && expression.callee.object.kind === "identifier" && expression.callee.object.name === "thread") {
+      return this.threadCall(expression, expression.callee.property);
+    }
+    if (
+      expression.callee.kind === "member" &&
+      (expression.callee.property === "lock" || expression.callee.property === "unlock")
+    ) {
+      const objectType = substitute(
+        this.types.get(expression.callee.object) ?? ERROR_TYPE,
+        this.mapping,
+      );
+      if (objectType.kind === "mutex") {
+        return `pthread_mutex_${expression.callee.property}(&${this.expression(expression.callee.object)})`;
+      }
+    }
+    if (expression.callee.kind === "identifier" && expression.callee.name === "arc") {
+      const type = substitute(this.types.get(expression) ?? ERROR_TYPE, this.mapping);
+      if (type.kind === "arc") {
+        const value = expression.args[0] ? this.expression(expression.args[0]) : "0";
+        return `v_arc_new_${mangleType(type)}(${value})`;
+      }
+    }
+    if (
+      expression.callee.kind === "member" &&
+      (expression.callee.property === "clone" ||
+        expression.callee.property === "get" ||
+        expression.callee.property === "drop")
+    ) {
+      const objectType = substitute(
+        this.types.get(expression.callee.object) ?? ERROR_TYPE,
+        this.mapping,
+      );
+      if (objectType.kind === "arc") {
+        const suffix = mangleType(objectType);
+        const receiver = this.expression(expression.callee.object);
+        if (expression.callee.property === "clone") return `v_arc_clone_${suffix}(${receiver})`;
+        if (expression.callee.property === "get") return `v_arc_get_${suffix}(${receiver})`;
+        return `v_arc_drop_${suffix}(${receiver})`;
+      }
+    }
+    if (expression.callee.kind === "identifier" && expression.callee.name === "channel") {
+      const type = substitute(this.types.get(expression) ?? ERROR_TYPE, this.mapping);
+      if (type.kind === "channel") {
+        if (type.inner.kind === "error") {
+          this.error("cannot infer the channel element type", expression.span);
+          return "0";
+        }
+        return `v_channel_new_${mangleType(type)}()`;
+      }
+    }
+    if (
+      expression.callee.kind === "member" &&
+      (expression.callee.property === "send" || expression.callee.property === "receive")
+    ) {
+      const objectType = substitute(
+        this.types.get(expression.callee.object) ?? ERROR_TYPE,
+        this.mapping,
+      );
+      if (objectType.kind === "channel") {
+        const suffix = mangleType(objectType);
+        const receiver = this.expression(expression.callee.object);
+        if (expression.callee.property === "send") {
+          const value = expression.args[0] ? this.expression(expression.args[0]) : "0";
+          return `v_channel_send_${suffix}(${receiver}, ${value})`;
+        }
+        return `v_channel_receive_${suffix}(${receiver})`;
+      }
+    }
+    if (expression.callee.kind === "identifier" && expression.callee.name === "mutex") {
+      this.error("mutex() can only initialize a variable", expression.span);
+      return "0";
+    }
+    if (expression.callee.kind === "identifier") {
+      const variant = this.variantInfo.get(expression.callee.name);
+      if (variant) {
+        const type = substitute(this.types.get(expression) ?? ERROR_TYPE, this.mapping);
+        if (type.kind !== "enum") {
+          this.error(`cannot infer the type of '${expression.callee.name}'`, expression.span);
+          return "0";
+        }
+        const payload = expression.args[0];
+        if (variant.hasPayload) {
+          const value = payload ? this.expression(payload) : "0";
+          return `((${structName(type)}){ .tag = ${variant.index}, .data = { .v_${variant.name} = ${value} } })`;
+        }
+        return `((${structName(type)}){ .tag = ${variant.index} })`;
+      }
+    }
+    if (expression.callee.kind === "identifier" && !this.functionDecls.has(expression.callee.name)) {
+      const args = expression.args.map((arg) => this.expression(arg));
+      switch (expression.callee.name) {
+        case "readFile":
+          return `vela_read_file(${args[0] ?? '""'})`;
+        case "writeFile":
+          return `vela_write_file(${args[0] ?? '""'}, ${args[1] ?? '""'})`;
+        case "exists":
+          return `vela_file_exists(${args[0] ?? '""'})`;
+        case "readLine":
+          return "vela_read_line()";
+        case "eprint":
+          return `vela_eprint(${args[0] ?? '""'})`;
+        case "exit":
+          return `exit((int)(${args[0] ?? "0"}))`;
+        case "argCount":
+          return "vela_arg_count()";
+        case "args":
+          return `vela_arg(${args[0] ?? "0"})`;
+        case "now":
+          return "vela_now()";
+        case "sleep":
+          return `vela_sleep(${args[0] ?? "0"})`;
+        case "listen":
+          return `vela_tcp_listen((int)(${args[0] ?? "0"}))`;
+        case "connect":
+          return `vela_tcp_connect((int)(${args[0] ?? "0"}))`;
+        case "accept":
+          return `vela_tcp_accept(${args[0] ?? "0"})`;
+        case "send":
+          return `vela_tcp_send(${args[0] ?? "0"}, ${args[1] ?? '""'})`;
+        case "receive":
+          return `vela_tcp_receive(${args[0] ?? "0"})`;
+        case "close":
+          return `vela_tcp_close(${args[0] ?? "0"})`;
+      }
+    }
+    if (expression.callee.kind !== "identifier") {
+      this.error("only direct function calls are supported by the C backend", expression.span);
+      return "0";
+    }
+    const declaration = this.functionDecls.get(expression.callee.name);
+    if (!declaration) {
+      this.error(`unknown function '${expression.callee.name}'`, expression.callee.span);
+      return "0";
+    }
+    const fnType = this.types.get(declaration);
+    const callMapping = new Map<string, Type>();
+    if (fnType?.kind === "function") {
+      fnType.params.forEach((param, i) => {
+        const arg = expression.args[i];
+        if (arg) inferType(param, this.typeOf(arg, this.mapping), callMapping);
+      });
+    }
+    const key = this.functionName(declaration, this.completeMapping(declaration, callMapping));
+    const args = expression.args.map((arg) => this.expression(arg)).join(", ");
+    return `${key}(${args})`;
+  }
+
+  private binary(expression: Extract<Expression, { kind: "binary" }>): string {
+    if (expression.operator === "=") {
+      return `(${this.expression(expression.left)} = ${this.expression(expression.right)})`;
+    }
+    const left = this.expression(expression.left);
+    const right = this.expression(expression.right);
+    switch (expression.operator) {
+      case "+":
+      case "-":
+      case "*":
+      case "/":
+      case "<":
+      case "<=":
+      case ">":
+      case ">=":
+      case "&&":
+      case "||":
+        return `(${left} ${expression.operator} ${right})`;
+      case "%":
+        return `fmod(${left}, ${right})`;
+      case "==":
+      case "!=": {
+        const type = substitute(this.types.get(expression.left) ?? ERROR_TYPE, this.mapping);
+        if (type.kind === "string") {
+          const compare = expression.operator === "==" ? "==" : "!=";
+          return `(strcmp(${left}, ${right}) ${compare} 0)`;
+        }
+        if (type.kind === "interface") {
+          this.error("cannot compare interface values in the C backend", expression.span);
+          return "false";
+        }
+        return `(${left} ${expression.operator} ${right})`;
+      }
+      default:
+        this.error(`unknown operator '${expression.operator}'`, expression.span);
+        return "0";
+    }
+  }
+
+  private temporary(prefix: string): string {
+    const name = `${prefix}_${this.temporaries}`;
+    this.temporaries += 1;
+    return name;
+  }
+
+  private isMutexInitializer(value: Expression | undefined): boolean {
+    return (
+      value?.kind === "call" &&
+      value.callee.kind === "identifier" &&
+      value.callee.name === "mutex"
+    );
+  }
+
+  /** Lowers `thread.spawn`/`thread.join` to pthreads. */
+  private threadCall(expression: Extract<Expression, { kind: "call" }>, property: string): string {
+    if (property === "spawn") {
+      const target = expression.args[0];
+      if (!target || target.kind !== "identifier") {
+        this.error("thread.spawn expects a named function", expression.span);
+        return "0";
+      }
+      this.spawnTargets.add(target.name);
+      const handle = this.temporary("v_thread");
+      return `({ pthread_t ${handle}; pthread_create(&${handle}, NULL, v_thread_entry_${target.name}, NULL); ${handle}; })`;
+    }
+    if (property === "join") {
+      const handle = expression.args[0];
+      const value = handle ? this.expression(handle) : "0";
+      return `pthread_join(${value}, NULL)`;
+    }
+    this.error(`unknown thread operation '${property}'`, expression.span);
+    return "0";
+  }
+
+  /** Lowers `expr?` to a statement expression that early-returns on failure. */
+  private tryExpression(expression: Extract<Expression, { kind: "try" }>): string {
+    const valueType = substitute(this.types.get(expression.value) ?? ERROR_TYPE, this.mapping);
+    const returnType = this.currentReturn;
+    if (valueType.kind !== "enum" || returnType?.kind !== "enum") {
+      this.error(
+        "the '?' operator requires a function with an Option or Result return type",
+        expression.span,
+      );
+      return "0";
+    }
+    const temp = this.temporary("v_try");
+    const value = this.expression(expression.value);
+    const declaration = `${cTypeOf(valueType)} ${temp} = ${value};`;
+    if (valueType.name === "Result") {
+      const errorIndex = this.variantInfo.get("Err")?.index ?? 1;
+      const okIndex = this.variantInfo.get("Ok")?.index ?? 0;
+      return `({ ${declaration} if (${temp}.tag == ${errorIndex}) { return ((${structName(returnType)}){ .tag = ${errorIndex}, .data = { .v_Err = ${temp}.data.v_Err } }); } ${temp}.data.v_Ok; })`;
+    }
+    const noneIndex = this.variantInfo.get("None")?.index ?? 1;
+    const someIndex = this.variantInfo.get("Some")?.index ?? 0;
+    return `({ ${declaration} if (${temp}.tag == ${noneIndex}) { return ((${structName(returnType)}){ .tag = ${noneIndex} }); } ${temp}.data.v_Some; })`;
+  }
+
+  private match(expression: MatchExpression): string {
+    const valueType = substitute(this.types.get(expression.value) ?? ERROR_TYPE, this.mapping);
+    const resultType = substitute(this.types.get(expression) ?? ERROR_TYPE, this.mapping);
+    const subject = this.expression(expression.value);
+    const temp = this.temporary("v_match");
+    if (resultType.kind === "void") {
+      return `{ ${cTypeOf(valueType)} ${temp} = ${subject}; ${this.matchChain(expression, temp, null)} }`;
+    }
+    const result = this.temporary("v_result");
+    return `({ ${cTypeOf(valueType)} ${temp} = ${subject}; ${cTypeOf(resultType)} ${result}; ${this.matchChain(expression, temp, result)} ${result}; })`;
+  }
+
+  private matchChain(expression: MatchExpression, temp: string, result: string | null): string {
+    let out = "";
+    let index = 0;
+    let wildcard: string | null = null;
+    for (const arm of expression.arms) {
+      if (arm.pattern.kind === "wildcard") {
+        wildcard = this.matchBody(arm, result, temp);
+        break;
+      }
+      const keyword = index === 0 ? "if" : "else if";
+      out += `${keyword} (${this.patternCondition(arm.pattern, temp)}) { ${this.matchBody(arm, result, temp)} } `;
+      index += 1;
+    }
+    if (wildcard !== null) {
+      out += index > 0 ? `else { ${wildcard} }` : `{ ${wildcard} }`;
+    }
+    return out;
+  }
+
+  private matchBody(arm: MatchArm, result: string | null, temp: string): string {
+    let prefix = "";
+    if (arm.pattern.kind === "variant" && arm.pattern.binding !== undefined) {
+      const type = substitute(this.types.get(arm.pattern) ?? ERROR_TYPE, this.mapping);
+      prefix = `${cTypeOf(type)} v_${arm.pattern.binding} = ${temp}.data.v_${arm.pattern.name};`;
+    }
+    if (arm.body.kind !== "block") {
+      const value = this.expression(arm.body);
+      const core = result === null ? `${value};` : `${result} = ${value};`;
+      return prefix === "" ? core : `{ ${prefix} ${core} }`;
+    }
+    const writer = new Writer();
+    for (const statement of arm.body.statements) this.statement(statement, 0, writer);
+    return `{ ${prefix} ${writer.toString().replace(/\n/g, " ")} }`;
+  }
+
+  private patternCondition(pattern: Pattern, temp: string): string {
+    if (pattern.kind === "wildcard") return "true";
+    if (pattern.kind === "variant") {
+      return `(${temp}.tag == ${this.variantInfo.get(pattern.name)?.index ?? 0})`;
+    }
+    switch (pattern.type) {
+      case "number":
+        return `(${temp} == ${String(pattern.value)})`;
+      case "bool":
+        return `(${temp} == ${pattern.value ? "true" : "false"})`;
+      case "string":
+        return `(strcmp(${temp}, ${cStringLiteral(String(pattern.value))}) == 0)`;
+    }
+  }
+
+  private print(expression: Extract<Expression, { kind: "call" }>): string {
+    const arg = expression.args[0];
+    if (!arg) return "0";
+    const value = this.expression(arg);
+    const type = substitute(this.types.get(arg) ?? ERROR_TYPE, this.mapping);
+    switch (type.kind) {
+      case "number":
+        return `vela_print_number(${value})`;
+      case "string":
+        return `vela_print_string(${value})`;
+      case "bool":
+        return `vela_print_bool(${value})`;
+      default:
+        this.error("print only supports number, string and bool", expression.span);
+        return "0";
+    }
+  }
+}

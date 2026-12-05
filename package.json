@@ -1,0 +1,13 @@
+{
+  "name": "vela",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "vela": "./src/cli.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "vela": "bun run src/cli.ts"
+  }
+}

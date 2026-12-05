@@ -1,0 +1,4 @@
+fn f(a: &string, b: string): void { }
+
+let s = "a";
+f(&s, s);

@@ -1,0 +1,437 @@
+import { describe, expect, test } from "bun:test";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir as systemTmpdir } from "node:os";
+import { join } from "node:path";
+import { Checker } from "../src/checker";
+import { generateC } from "../src/codegen";
+import { parse } from "../src/parser";
+
+/** Compiles a Vela program with clang -O2 and returns its stdout. */
+function compileAndRun(source: string): string {
+  const parsed = parse(source);
+  expect(parsed.diagnostics).toEqual([]);
+  const checker = new Checker();
+  expect(checker.check(parsed.program).diagnostics).toEqual([]);
+  const generated = generateC(parsed.program, checker.types);
+  expect(generated.diagnostics).toEqual([]);
+
+  const dir = mkdtempSync(join(systemTmpdir(), "vela-codegen-"));
+  try {
+    const cPath = join(dir, "main.c");
+    const binPath = join(dir, "main");
+    writeFileSync(cPath, generated.code);
+    execFileSync("clang", ["-O2", "-o", binPath, cPath, "-lm"], { stdio: "pipe" });
+    return execFileSync(binPath, [], { encoding: "utf8" });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe("C codegen", () => {
+  test("arithmetic with function calls", () => {
+    const source = `
+      fn add(a: number, b: number): number { return a + b; }
+      print(add(2, 3) * 2);
+    `;
+    expect(compileAndRun(source)).toBe("10\n");
+  });
+
+  test("control flow and recursion", () => {
+    const source = `
+      fn fib(n: number): number {
+        if (n <= 1) { return n; }
+        return fib(n - 1) + fib(n - 2);
+      }
+      print(fib(10));
+    `;
+    expect(compileAndRun(source)).toBe("55\n");
+  });
+
+  test("mutable variables and while loops", () => {
+    const source = `
+      let i = 0;
+      let total = 0;
+      while (i < 5) { total = total + i; i = i + 1; }
+      print(total);
+    `;
+    expect(compileAndRun(source)).toBe("10\n");
+  });
+
+  test("strings, booleans and comparisons", () => {
+    const source = `
+      let s = "hi";
+      print(s);
+      print(true);
+      print(1 < 2);
+      print("a" == "a");
+    `;
+    expect(compileAndRun(source)).toBe("hi\ntrue\ntrue\ntrue\n");
+  });
+
+  test("interfaces become structs", () => {
+    const source = `
+      interface Point { x: number; y: number }
+      fn dist2(p: Point): number { return p.x * p.x + p.y * p.y; }
+      let p = Point { x: 3, y: 4 };
+      print(dist2(p));
+    `;
+    expect(compileAndRun(source)).toBe("25\n");
+  });
+
+  test("references become pointers", () => {
+    const source = `
+      fn peek(value: &number): number { return 0; }
+      let n = 1;
+      peek(&n);
+      print(n);
+    `;
+    expect(compileAndRun(source)).toBe("1\n");
+  });
+
+  test("generic functions are monomorphized per instantiation", () => {
+    const source = `
+      fn id<T>(x: T): T { return x; }
+      print(id(1));
+      print(id("a"));
+      print(id(true));
+    `;
+    expect(compileAndRun(source)).toBe("1\na\ntrue\n");
+  });
+
+  test("generic interfaces are monomorphized per instantiation", () => {
+    const source = `
+      interface Box<T> { value: T }
+      let a = Box { value: 1 };
+      let s = Box { value: "x" };
+      print(a.value);
+      print(s.value);
+    `;
+    expect(compileAndRun(source)).toBe("1\nx\n");
+  });
+
+  test("generic functions calling generic functions", () => {
+    const source = `
+      interface Box<T> { value: T }
+      fn wrap<T>(value: T): Box<T> { return Box { value: value }; }
+      let b: Box<string> = wrap("hi");
+      print(b.value);
+    `;
+    expect(compileAndRun(source)).toBe("hi\n");
+  });
+
+  test("generic functions over interfaces", () => {
+    const source = `
+      interface Box<T> { value: T }
+      fn unbox<T>(b: Box<T>): T { return b.value; }
+      let b = Box { value: 42 };
+      print(unbox(b));
+    `;
+    expect(compileAndRun(source)).toBe("42\n");
+  });
+
+  test("nested generic structs are ordered and compile", () => {
+    const source = `
+      interface Inner<T> { value: T }
+      interface Outer<T> { inner: Inner<T> }
+      fn total(o: Outer<number>): number { return o.inner.value; }
+      let o = Outer { inner: Inner { value: 3 } };
+      print(total(o));
+    `;
+    expect(compileAndRun(source)).toBe("3\n");
+  });
+
+  test("match lowers to if/else chains", () => {
+    const source = `
+      fn describe(n: number): string {
+        return match n {
+          0 => "zero",
+          1 => "one",
+          _ => "many",
+        };
+      }
+      print(describe(0));
+      print(describe(1));
+      print(describe(5));
+    `;
+    expect(compileAndRun(source)).toBe("zero\none\nmany\n");
+  });
+
+  test("match with block arms in statement position", () => {
+    const source = `
+      let n = 2;
+      match n {
+        0 => { print("zero"); },
+        _ => { print("other"); },
+      }
+    `;
+    expect(compileAndRun(source)).toBe("other\n");
+  });
+
+  test("match on bool is exhaustive without a wildcard", () => {
+    const source = `
+      fn label(b: bool): string { return match b { true => "yes", false => "no" }; }
+      print(label(true));
+      print(label(false));
+    `;
+    expect(compileAndRun(source)).toBe("yes\nno\n");
+  });
+
+  test("match on strings compares contents", () => {
+    const source = `
+      fn name(s: string): number { return match s { "a" => 1, _ => 0 }; }
+      print(name("a"));
+      print(name("b"));
+    `;
+    expect(compileAndRun(source)).toBe("1\n0\n");
+  });
+
+  test("enums become tagged unions", () => {
+    const source = `
+      enum Option<T> { Some(T), None }
+      fn unwrap(o: Option<number>): number {
+        return match o {
+          Some(value) => value,
+          None => 0,
+        };
+      }
+      print(unwrap(Some(42)));
+      print(unwrap(None));
+    `;
+    expect(compileAndRun(source)).toBe("42\n0\n");
+  });
+
+  test("enum payloads keep their types", () => {
+    const source = `
+      enum Value { Num(number), Text(string) }
+      fn describe(v: Value): string {
+        return match v {
+          Num(n) => "number",
+          Text(t) => t,
+        };
+      }
+      print(describe(Num(1)));
+      print(describe(Text("hi")));
+    `;
+    expect(compileAndRun(source)).toBe("number\nhi\n");
+  });
+
+  test("generic enums are monomorphized per instantiation", () => {
+    const source = `
+      enum Option<T> { Some(T), None }
+      fn show(o: Option<string>): string { return match o { Some(s) => s, None => "none" }; }
+      fn count(o: Option<number>): number { return match o { Some(n) => n, None => 0 }; }
+      print(show(Some("x")));
+      print(count(Some(7)));
+    `;
+    expect(compileAndRun(source)).toBe("x\n7\n");
+  });
+
+  test("enums can hold other enums", () => {
+    const source = `
+      enum Inner<T> { Value(T), Empty }
+      enum Outer<T> { Wrapped(Inner<T>), Nothing }
+      fn deep(o: Outer<number>): number {
+        return match o {
+          Wrapped(inner) => match inner { Value(n) => n, Empty => -1 },
+          Nothing => 0,
+        };
+      }
+      print(deep(Wrapped(Value(5))));
+    `;
+    expect(compileAndRun(source)).toBe("5\n");
+  });
+
+  test("threads run and join", () => {
+    const source = `
+      fn worker(): void { print("worker"); }
+      let handle = thread.spawn(worker);
+      thread.join(handle);
+      print("done");
+    `;
+    expect(compileAndRun(source)).toBe("worker\ndone\n");
+  });
+
+  test("threads run concurrently against shared globals", () => {
+    const source = `
+      let one = 0;
+      let two = 0;
+      fn setOne(): void { one = 1; }
+      fn setTwo(): void { two = 2; }
+      let a = thread.spawn(setOne);
+      let b = thread.spawn(setTwo);
+      thread.join(a);
+      thread.join(b);
+      print(one + two);
+    `;
+    expect(compileAndRun(source)).toBe("3\n");
+  });
+
+  test("mutexes guard shared state", () => {
+    const source = `
+      let counter = 0;
+      let m = mutex();
+      fn bump(): void {
+        m.lock();
+        counter = counter + 1;
+        m.unlock();
+      }
+      let a = thread.spawn(bump);
+      let b = thread.spawn(bump);
+      thread.join(a);
+      thread.join(b);
+      print(counter);
+    `;
+    expect(compileAndRun(source)).toBe("2\n");
+  });
+
+  test("arc shares values across clones", () => {
+    const source = `
+      let shared = arc(41);
+      let copy = shared.clone();
+      print(shared.get() + 1);
+      copy.drop();
+      shared.drop();
+    `;
+    expect(compileAndRun(source)).toBe("42\n");
+  });
+
+  test("arc is shared across threads", () => {
+    const source = `
+      let shared = arc("hello");
+      fn reader(): void { print(shared.get()); }
+      let t = thread.spawn(reader);
+      thread.join(t);
+      shared.drop();
+    `;
+    expect(compileAndRun(source)).toBe("hello\n");
+  });
+
+  test("channels pass values between threads", () => {
+    const source = `
+      let ch: Channel<number> = channel();
+      fn producer(): void { ch.send(42); ch.send(7); }
+      fn consumer(): void { let a = ch.receive(); let b = ch.receive(); print(a); print(b); }
+      let p = thread.spawn(producer);
+      let c = thread.spawn(consumer);
+      thread.join(p);
+      thread.join(c);
+    `;
+    expect(compileAndRun(source)).toBe("42\n7\n");
+  });
+
+  test("channels buffer one value", () => {
+    const source = `
+      let ch: Channel<string> = channel();
+      ch.send("ping");
+      print(ch.receive());
+    `;
+    expect(compileAndRun(source)).toBe("ping\n");
+  });
+
+  test("files can be written, read and checked", () => {
+    const dir = mkdtempSync(join(systemTmpdir(), "vela-fs-"));
+    try {
+      const path = join(dir, "note.txt");
+      const literal = JSON.stringify(path);
+      const source = `
+        let ok = writeFile(${literal}, "hello file");
+        print(ok);
+        print(exists(${literal}));
+        print(readFile(${literal}));
+      `;
+      expect(compileAndRun(source)).toBe("true\ntrue\nhello file\n");
+      expect(readFileSync(path, "utf8")).toBe("hello file");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("stdin lines and stderr are wired up", () => {
+    const source = `
+      let line = readLine();
+      print(line);
+      eprint("oops");
+    `;
+    const parsed = parse(source);
+    expect(parsed.diagnostics).toEqual([]);
+    const checker = new Checker();
+    expect(checker.check(parsed.program).diagnostics).toEqual([]);
+    const generated = generateC(parsed.program, checker.types);
+    expect(generated.diagnostics).toEqual([]);
+    const dir = mkdtempSync(join(systemTmpdir(), "vela-io-"));
+    try {
+      const cPath = join(dir, "main.c");
+      const binPath = join(dir, "main");
+      writeFileSync(cPath, generated.code);
+      execFileSync("clang", ["-O2", "-o", binPath, cPath, "-lm"], { stdio: "pipe" });
+      const result = spawnSync(binPath, [], { encoding: "utf8", input: "from stdin\n" });
+      expect(result.stdout).toBe("from stdin\n");
+      expect(result.stderr).toBe("oops\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("time builtins advance across a sleep", () => {
+    const source = `
+      let start = now();
+      sleep(5);
+      let elapsed = now() - start;
+      print(elapsed > 0);
+    `;
+    expect(compileAndRun(source)).toBe("true\n");
+  });
+
+  test("program arguments and exit codes", () => {
+    const source = `
+      print(argCount());
+      print(args(1));
+      exit(3);
+    `;
+    const parsed = parse(source);
+    expect(parsed.diagnostics).toEqual([]);
+    const checker = new Checker();
+    expect(checker.check(parsed.program).diagnostics).toEqual([]);
+    const generated = generateC(parsed.program, checker.types);
+    expect(generated.diagnostics).toEqual([]);
+    const dir = mkdtempSync(join(systemTmpdir(), "vela-args-"));
+    try {
+      const cPath = join(dir, "main.c");
+      const binPath = join(dir, "main");
+      writeFileSync(cPath, generated.code);
+      execFileSync("clang", ["-O2", "-o", binPath, cPath, "-lm"], { stdio: "pipe" });
+      const result = spawnSync(binPath, ["world"], { encoding: "utf8" });
+      expect(result.stdout).toBe("2\nworld\n");
+      expect(result.status).toBe(3);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("tcp loopback send and receive", () => {
+    const port = 20000 + Math.floor(Math.random() * 20000);
+    const source = `
+      let server = listen(${port});
+      let client = connect(${port});
+      let conn = accept(server);
+      send(client, "ping");
+      print(receive(conn));
+      close(client);
+      close(conn);
+      close(server);
+    `;
+    expect(compileAndRun(source)).toBe("ping\n");
+  });
+
+  test("unsupported constructs produce a diagnostic instead of bad C", () => {
+    const parsed = parse("let f = (x: number): number => x + 1;");
+    expect(parsed.diagnostics).toEqual([]);
+    const checker = new Checker();
+    expect(checker.check(parsed.program).diagnostics).toEqual([]);
+    const generated = generateC(parsed.program, checker.types);
+    expect(generated.diagnostics.map((d) => d.message)).toEqual([
+      "arrow functions are not supported by the C backend yet",
+    ]);
+  });
+});

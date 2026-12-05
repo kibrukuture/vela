@@ -1,0 +1,11 @@
+interface Box<T> { value: T }
+
+fn unbox<T>(b: Box<T>): T { return b.value; }
+
+fn id<T>(x: T): T { return x; }
+
+let n = Box { value: 42 };
+let s = Box { value: "vela" };
+print(unbox(n));
+print(unbox(s));
+print(id(true));
