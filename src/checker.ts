@@ -896,10 +896,12 @@ export class Checker {
     }
     if (context.expected) {
       if (!statement.value) {
-        this.error(
-          `expected a return value of type '${typeToString(context.expected)}'`,
-          statement.span,
-        );
+        if (context.expected.kind !== "void") {
+          this.error(
+            `expected a return value of type '${typeToString(context.expected)}'`,
+            statement.span,
+          );
+        }
       } else if (!this.isAssignable(context.expected, valueType)) {
         this.error(
           `return type mismatch: expected '${typeToString(context.expected)}', got '${typeToString(valueType)}'`,

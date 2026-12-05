@@ -138,6 +138,7 @@ describe("checker functions and calls", () => {
     expect(messages("fn f(): number { return; }")).toEqual([
       "expected a return value of type 'number'",
     ]);
+    expect(check("fn f(): void { return; }")).toEqual([]);
   });
 
   test("inconsistent inferred return types", () => {

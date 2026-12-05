@@ -1138,8 +1138,11 @@ export class CodeGenerator {
 
   private expression(expression: Expression): string {
     switch (expression.kind) {
-      case "number":
-        return String(expression.value);
+      case "number": {
+        const text = String(expression.value);
+        // Keep C from doing integer arithmetic (e.g. 1 / 2).
+        return /[.eE]/.test(text) ? text : `${text}.0`;
+      }
       case "string":
         return cStringLiteral(expression.value);
       case "boolean":
