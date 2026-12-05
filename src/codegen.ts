@@ -289,6 +289,8 @@ const UI_PRELUDE: string[] = [
   "    if (event.type == SDL_QUIT) return 1;",
   "    if (event.type == SDL_KEYDOWN) return 2;",
   "    if (event.type == SDL_MOUSEBUTTONDOWN) return 3;",
+  "    if (event.type == SDL_MOUSEBUTTONUP) return 4;",
+  "    if (event.type == SDL_MOUSEMOTION) return 5;",
   "  }",
   "  return 0;",
   "}",
