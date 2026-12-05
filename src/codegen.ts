@@ -201,7 +201,7 @@ const UI_PRELUDE: string[] = [
   "#include <SDL2/SDL_ttf.h>",
   "#include <SDL2/SDL_image.h>",
   "",
-  "typedef struct VelaWindow { SDL_Window *window; SDL_Renderer *renderer; TTF_Font *font; int width; int height; } VelaWindow;",
+  "typedef struct VelaWindow { SDL_Window *window; SDL_Renderer *renderer; TTF_Font *font; int width; int height; int last_key; } VelaWindow;",
   "static VelaWindow *vela_ui_window(double width, double height, const char *title) {",
   "  static bool initialized = false;",
   "  if (!initialized) { SDL_Init(SDL_INIT_VIDEO); TTF_Init(); initialized = true; }",
@@ -283,11 +283,10 @@ const UI_PRELUDE: string[] = [
   "}",
   "static void vela_ui_present(VelaWindow *w) { if (w && w->renderer) SDL_RenderPresent(w->renderer); }",
   "static double vela_ui_poll(VelaWindow *w) {",
-  "  (void)w;",
   "  SDL_Event event;",
   "  while (SDL_PollEvent(&event)) {",
   "    if (event.type == SDL_QUIT) return 1;",
-  "    if (event.type == SDL_KEYDOWN) return 2;",
+  "    if (event.type == SDL_KEYDOWN) { if (w) w->last_key = event.key.keysym.sym; return 2; }",
   "    if (event.type == SDL_MOUSEBUTTONDOWN) return 3;",
   "    if (event.type == SDL_MOUSEBUTTONUP) return 4;",
   "    if (event.type == SDL_MOUSEMOTION) return 5;",
@@ -297,6 +296,7 @@ const UI_PRELUDE: string[] = [
   "static double vela_ui_mouse_x(void) { int x = 0, y = 0; SDL_GetMouseState(&x, &y); return x; }",
   "static double vela_ui_mouse_y(void) { int x = 0, y = 0; SDL_GetMouseState(&x, &y); return y; }",
   "static double vela_ui_mouse_down(void) { int x = 0, y = 0; return SDL_GetMouseState(&x, &y) != 0; }",
+  "static double vela_ui_key(VelaWindow *w) { return w ? w->last_key : 0; }",
   "static double vela_ui_width(VelaWindow *w) { int width = 0, height = 0; if (w && w->window) SDL_GetWindowSize(w->window, &width, &height); return width; }",
   "static double vela_ui_height(VelaWindow *w) { int width = 0, height = 0; if (w && w->window) SDL_GetWindowSize(w->window, &width, &height); return height; }",
   "static double vela_ui_pixel(VelaWindow *w, double x, double y) {",
@@ -1527,6 +1527,8 @@ export class CodeGenerator {
         return `vela_ui_width(${arg(0, "0")})`;
       case "height":
         return `vela_ui_height(${arg(0, "0")})`;
+      case "key":
+        return `vela_ui_key(${arg(0, "0")})`;
       default:
         this.error(`unknown ui operation '${property}'`, expression.span);
         return "0";

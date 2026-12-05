@@ -28,6 +28,7 @@ describe("ui builtins", () => {
       let ok = ui.save(w, "/tmp/x.png");
       let ww = ui.width(w);
       let wh = ui.height(w);
+      let key = ui.key(w);
       ui.present(w);
     `;
     expect(messages(source)).toEqual([]);

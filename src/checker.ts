@@ -518,6 +518,8 @@ export class Checker {
       case "width":
       case "height":
         return { kind: "function", params: [WINDOW], returnType: NUMBER };
+      case "key":
+        return { kind: "function", params: [WINDOW], returnType: NUMBER };
       default:
         return null;
     }
