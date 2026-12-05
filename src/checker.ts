@@ -1196,6 +1196,9 @@ export class Checker {
           if (expression.property === "length") {
             return { kind: "function", params: [], returnType: NUMBER };
           }
+          if (expression.property === "removeAt") {
+            return { kind: "function", params: [NUMBER], returnType: VOID };
+          }
           this.error(`'Vec' has no member '${expression.property}'`, expression.span);
           return ERROR;
         }

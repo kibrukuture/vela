@@ -615,6 +615,9 @@ export class CodeGenerator {
           `static void v_vec_set_${suffix}(${name} v, double index, ${value} item) { long i = (long)index; if (i < 0 || i >= v->length) return; v->items[i] = item; }`,
         );
         writer.line(`static double v_vec_length_${suffix}(${name} v) { return (double)v->length; }`);
+        writer.line(
+          `static void v_vec_remove_at_${suffix}(${name} v, double index) { long i = (long)index; if (i < 0 || i >= v->length) return; for (long j = i; j < v->length - 1; j++) v->items[j] = v->items[j + 1]; v->length--; }`,
+        );
       }
     }
   }
@@ -1299,7 +1302,8 @@ export class CodeGenerator {
       (expression.callee.property === "push" ||
         expression.callee.property === "get" ||
         expression.callee.property === "set" ||
-        expression.callee.property === "length")
+        expression.callee.property === "length" ||
+        expression.callee.property === "removeAt")
     ) {
       const objectType = substitute(
         this.types.get(expression.callee.object) ?? ERROR_TYPE,
@@ -1320,6 +1324,10 @@ export class CodeGenerator {
           const index = expression.args[0] ? this.expression(expression.args[0]) : "0";
           const value = expression.args[1] ? this.expression(expression.args[1]) : "0";
           return `v_vec_set_${suffix}(${receiver}, ${index}, ${value})`;
+        }
+        if (expression.callee.property === "removeAt") {
+          const index = expression.args[0] ? this.expression(expression.args[0]) : "0";
+          return `v_vec_remove_at_${suffix}(${receiver}, ${index})`;
         }
         return `v_vec_length_${suffix}(${receiver})`;
       }

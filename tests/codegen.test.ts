@@ -437,8 +437,15 @@ describe("C codegen", () => {
       let names: Vec<string> = vec();
       names.push("vela");
       print(names.get(0));
+      let extra: Vec<number> = vec();
+      extra.push(10);
+      extra.push(20);
+      extra.push(30);
+      extra.removeAt(1);
+      print(extra.length());
+      print(extra.get(1));
     `;
-    expect(compileAndRun(source)).toBe("3\n4\n20\nvela\n");
+    expect(compileAndRun(source)).toBe("3\n4\n20\nvela\n2\n30\n");
   });
 
   test("string builtins", () => {
