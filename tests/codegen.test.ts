@@ -424,6 +424,28 @@ describe("C codegen", () => {
     expect(compileAndRun(source)).toBe("ping\n");
   });
 
+  test("string builtins", () => {
+    const source = `
+      let text = "  hello world  ";
+      let trimmed = trim(text);
+      print(stringLength(trimmed));
+      print(find(trimmed, "world"));
+      print(substring(trimmed, 0, 5));
+      print(parseNumber("42") + 1);
+    `;
+    expect(compileAndRun(source)).toBe("11\n6\nhello\n43\n");
+  });
+
+  test("string concatenation and number formatting", () => {
+    const source = `
+      let name = "vela";
+      let n = 42;
+      print("hello, " + name);
+      print("n=" + toString(n));
+    `;
+    expect(compileAndRun(source)).toBe("hello, vela\nn=42\n");
+  });
+
   test("unsupported constructs produce a diagnostic instead of bad C", () => {
     const parsed = parse("let f = (x: number): number => x + 1;");
     expect(parsed.diagnostics).toEqual([]);

@@ -53,6 +53,37 @@ class OwnershipScope {
   }
 }
 
+/** Builtin functions that only read their arguments. */
+const BORROWING_BUILTINS: ReadonlySet<string> = new Set([
+  "print",
+  "eprint",
+  "readFile",
+  "writeFile",
+  "exists",
+  "readLine",
+  "stringLength",
+  "substring",
+  "find",
+  "trim",
+  "parseNumber",
+  "getenv",
+  "toString",
+  "argCount",
+  "args",
+  "now",
+  "sleep",
+  "exit",
+  "spawn",
+  "wait",
+  "kill",
+  "listen",
+  "connect",
+  "accept",
+  "send",
+  "receive",
+  "close",
+]);
+
 /**
  * Copy types are duplicated on use; everything else is moved.
  * Strings and interfaces own memory, so they are move-only.
@@ -68,6 +99,7 @@ export function isCopy(type: Type | undefined): boolean {
     case "typeParam":
     case "thread":
     case "socket":
+    case "process":
     case "error":
       return true;
     case "string":
@@ -261,10 +293,15 @@ export class OwnershipChecker {
           this.checkExpression(expression.right, false);
         }
         return;
-      case "call":
+      case "call": {
         this.checkExpression(expression.callee, false);
-        for (const arg of expression.args) this.checkExpression(arg, true);
+        const borrowsArgs =
+          expression.callee.kind === "identifier" &&
+          BORROWING_BUILTINS.has(expression.callee.name) &&
+          this.scope.lookup(expression.callee.name) === undefined;
+        for (const arg of expression.args) this.checkExpression(arg, !borrowsArgs);
         return;
+      }
       case "member":
         this.checkExpression(expression.object, false);
         return;

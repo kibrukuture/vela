@@ -172,7 +172,8 @@ export class Parser {
 
   private expectSemicolon(): void {
     if (this.match(";")) return;
-    if (this.check("}") || this.atEnd()) return;
+    // Block-like expressions (match, if, braced arms) end in "}".
+    if (this.check("}") || this.atEnd() || this.previous().lexeme === "}") return;
     this.error("expected ';' after statement");
     this.synchronize();
   }

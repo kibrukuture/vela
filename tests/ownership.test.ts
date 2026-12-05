@@ -128,4 +128,8 @@ describe("ownership control flow", () => {
       ),
     ).toEqual(["use of moved value 's'"]);
   });
+
+  test("builtin calls do not consume their arguments", () => {
+    expect(own('let s = "a"; print(s); print(s);')).toEqual([]);
+  });
 });

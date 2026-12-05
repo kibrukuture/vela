@@ -164,7 +164,7 @@ describe("checker expressions", () => {
 
   test("arithmetic requires numbers", () => {
     expect(messages('1 + "a";')).toEqual([
-      "operator '+' expects 'number', got 'number' and 'string'",
+      "operator '+' expects two 'number's or two 'string's, got 'number' and 'string'",
     ]);
   });
 
@@ -183,6 +183,13 @@ describe("checker expressions", () => {
     expect(check("fn f(p: &number): void { } let x = 1; f(&x);")).toEqual([]);
     expect(messages("fn f(p: number): void { } let x = 1; f(&x);")).toEqual([
       "argument 1: expected 'number', got '&number'",
+    ]);
+  });
+
+  test("string concatenation is typed", () => {
+    expect(check('let s = "a" + "b";')).toEqual([]);
+    expect(messages('let s = "a" + 1;')).toEqual([
+      "operator '+' expects two 'number's or two 'string's, got 'string' and 'number'",
     ]);
   });
 
@@ -237,6 +244,11 @@ describe("checker expressions", () => {
     expect(
       check(
         'let s = readFile("x"); let b = exists("x"); let ok = writeFile("x", s); let line = readLine(); eprint("e");',
+      ),
+    ).toEqual([]);
+    expect(
+      check(
+        'let n = stringLength("abc"); let i = find("abc", "b"); let s = substring("abc", 1, 2); let t = trim(" a "); let v = parseNumber("1");',
       ),
     ).toEqual([]);
     expect(messages('writeFile("x", 1);')).toEqual(["argument 2: expected 'string', got 'number'"]);

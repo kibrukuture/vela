@@ -25,6 +25,7 @@ export type Type =
   | ArcType
   | ChannelType
   | SocketType
+  | ProcessType
   | ErrorType;
 
 export interface PrimitiveType {
@@ -91,6 +92,11 @@ export interface SocketType {
   kind: "socket";
 }
 
+/** A child process handle (pid). */
+export interface ProcessType {
+  kind: "process";
+}
+
 /** Sentinel that suppresses cascading errors. */
 export interface ErrorType {
   kind: "error";
@@ -103,6 +109,7 @@ const VOID: Type = { kind: "void" };
 const THREAD: Type = { kind: "thread" };
 const MUTEX: Type = { kind: "mutex" };
 const SOCKET: Type = { kind: "socket" };
+const PROCESS: Type = { kind: "process" };
 const ERROR: Type = { kind: "error" };
 
 export function typeToString(type: Type): string {
@@ -136,6 +143,8 @@ export function typeToString(type: Type): string {
       return `Channel<${typeToString(type.inner)}>`;
     case "socket":
       return "Socket";
+    case "process":
+      return "Process";
     case "error":
       return "<error>";
   }
@@ -462,6 +471,26 @@ export class Checker {
         return { kind: "function", params: [SOCKET], returnType: STRING };
       case "close":
         return { kind: "function", params: [SOCKET], returnType: VOID };
+      case "spawn":
+        return { kind: "function", params: [STRING], returnType: PROCESS };
+      case "wait":
+        return { kind: "function", params: [PROCESS], returnType: NUMBER };
+      case "kill":
+        return { kind: "function", params: [PROCESS], returnType: BOOL };
+      case "stringLength":
+        return { kind: "function", params: [STRING], returnType: NUMBER };
+      case "substring":
+        return { kind: "function", params: [STRING, NUMBER, NUMBER], returnType: STRING };
+      case "find":
+        return { kind: "function", params: [STRING, STRING], returnType: NUMBER };
+      case "trim":
+        return { kind: "function", params: [STRING], returnType: STRING };
+      case "parseNumber":
+        return { kind: "function", params: [STRING], returnType: NUMBER };
+      case "getenv":
+        return { kind: "function", params: [STRING], returnType: STRING };
+      case "toString":
+        return { kind: "function", params: [NUMBER], returnType: STRING };
       default:
         return null;
     }
@@ -1298,6 +1327,15 @@ export class Checker {
 
     switch (expression.operator) {
       case "+":
+        if (left.kind === "string" && right.kind === "string") return STRING;
+        if (left.kind !== "number" || right.kind !== "number") {
+          this.error(
+            `operator '+' expects two 'number's or two 'string's, got '${typeToString(left)}' and '${typeToString(right)}'`,
+            expression.span,
+          );
+          return ERROR;
+        }
+        return NUMBER;
       case "-":
       case "*":
       case "/":

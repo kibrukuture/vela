@@ -57,6 +57,8 @@ const PRELUDE: string[] = [
   "#include <netinet/in.h>",
   "#include <arpa/inet.h>",
   "#include <unistd.h>",
+  "#include <sys/wait.h>",
+  "#include <signal.h>",
   "",
   'static void vela_print_number(double value) { printf("%g\\n", value); }',
   'static void vela_print_string(const char *value) { printf("%s\\n", value); }',
@@ -136,6 +138,61 @@ const PRELUDE: string[] = [
   "  return buffer;",
   "}",
   "static void vela_tcp_close(int fd) { close(fd); }",
+  "static int vela_process_spawn(const char *command) {",
+  "  pid_t pid = fork();",
+  '  if (pid == 0) { execl("/bin/sh", "sh", "-c", command, (char *)NULL); _exit(127); }',
+  "  return (int)pid;",
+  "}",
+  "static double vela_process_wait(int pid) {",
+  "  int status = 0;",
+  "  if (waitpid((pid_t)pid, &status, 0) < 0) return -1;",
+  "  if (WIFEXITED(status)) return WEXITSTATUS(status);",
+  "  if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);",
+  "  return -1;",
+  "}",
+  "static bool vela_process_kill(int pid) { return kill((pid_t)pid, SIGTERM) == 0; }",
+  "static double vela_string_length(const char *value) { return (double)strlen(value); }",
+  "static const char *vela_substring(const char *value, double start, double length) {",
+  "  size_t size = strlen(value);",
+  "  size_t begin = start < 0 ? 0 : (size_t)start;",
+  "  if (begin > size) begin = size;",
+  "  size_t count = length < 0 ? 0 : (size_t)length;",
+  "  if (begin + count > size) count = size - begin;",
+  "  char *out = malloc(count + 1);",
+  "  memcpy(out, value + begin, count);",
+  "  out[count] = 0;",
+  "  return out;",
+  "}",
+  "static double vela_find(const char *value, const char *needle) {",
+  "  const char *found = strstr(value, needle);",
+  "  return found ? (double)(found - value) : -1;",
+  "}",
+  "static const char *vela_trim(const char *value) {",
+  "  while (*value == ' ' || *value == '\\t' || *value == '\\n' || *value == '\\r') value++;",
+  "  const char *end = value + strlen(value);",
+  "  while (end > value && (end[-1] == ' ' || end[-1] == '\\t' || end[-1] == '\\n' || end[-1] == '\\r')) end--;",
+  "  size_t count = (size_t)(end - value);",
+  "  char *out = malloc(count + 1);",
+  "  memcpy(out, value, count);",
+  "  out[count] = 0;",
+  "  return out;",
+  "}",
+  "static double vela_parse_number(const char *value) { return strtod(value, NULL); }",
+  'static const char *vela_getenv(const char *name) { const char *value = getenv(name); return value ? value : ""; }',
+  "static const char *vela_concat(const char *a, const char *b) {",
+  "  size_t an = strlen(a), bn = strlen(b);",
+  "  char *out = malloc(an + bn + 1);",
+  "  memcpy(out, a, an);",
+  "  memcpy(out + an, b, bn + 1);",
+  "  return out;",
+  "}",
+  "static const char *vela_number_to_string(double value) {",
+  "  char buffer[64];",
+  '  snprintf(buffer, sizeof buffer, "%g", value);',
+  "  char *out = malloc(strlen(buffer) + 1);",
+  "  strcpy(out, buffer);",
+  "  return out;",
+  "}",
 ];
 
 /** Renders a Vela string as a C string literal. */
@@ -204,6 +261,8 @@ export function cTypeOf(type: Type | undefined): string {
     case "mutex":
       return "pthread_mutex_t";
     case "socket":
+      return "int";
+    case "process":
       return "int";
     case "arc":
       return `A_${mangleType(type)}`;
@@ -1082,6 +1141,26 @@ export class CodeGenerator {
           return `vela_tcp_receive(${args[0] ?? "0"})`;
         case "close":
           return `vela_tcp_close(${args[0] ?? "0"})`;
+        case "spawn":
+          return `vela_process_spawn(${args[0] ?? '""'})`;
+        case "wait":
+          return `vela_process_wait(${args[0] ?? "0"})`;
+        case "kill":
+          return `vela_process_kill(${args[0] ?? "0"})`;
+        case "stringLength":
+          return `vela_string_length(${args[0] ?? '""'})`;
+        case "substring":
+          return `vela_substring(${args[0] ?? '""'}, ${args[1] ?? "0"}, ${args[2] ?? "0"})`;
+        case "find":
+          return `vela_find(${args[0] ?? '""'}, ${args[1] ?? '""'})`;
+        case "trim":
+          return `vela_trim(${args[0] ?? '""'})`;
+        case "parseNumber":
+          return `vela_parse_number(${args[0] ?? '""'})`;
+        case "getenv":
+          return `vela_getenv(${args[0] ?? '""'})`;
+        case "toString":
+          return `vela_number_to_string(${args[0] ?? "0"})`;
       }
     }
     if (expression.callee.kind !== "identifier") {
@@ -1113,7 +1192,11 @@ export class CodeGenerator {
     const left = this.expression(expression.left);
     const right = this.expression(expression.right);
     switch (expression.operator) {
-      case "+":
+      case "+": {
+        const type = substitute(this.types.get(expression.left) ?? ERROR_TYPE, this.mapping);
+        if (type.kind === "string") return `vela_concat(${left}, ${right})`;
+        return `(${left} + ${right})`;
+      }
       case "-":
       case "*":
       case "/":

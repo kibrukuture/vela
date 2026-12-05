@@ -181,6 +181,12 @@ describe("parser expressions", () => {
     });
     expect(expression.arms[1]?.pattern).toMatchObject({ kind: "variant", name: "None" });
   });
+
+  test("match statements need no trailing semicolon", () => {
+    const result = parse("match n { _ => 1 } let x = 2;");
+    expect(result.diagnostics).toEqual([]);
+    expect(result.program.statements).toHaveLength(2);
+  });
 });
 
 describe("parser control flow", () => {

@@ -90,7 +90,7 @@ export function compileSource(source: string): CompileResult {
 }
 
 /** Links a file and its imports, then compiles the combined program. */
-function compileLinked(file: string): CompileResult {
+export function compileFile(file: string): CompileResult {
   const linked = linkFile(file, { packages: packageRoots(dirname(file)) });
   if (linked.diagnostics.length > 0) {
     return { code: null, diagnostics: linked.diagnostics };
@@ -130,7 +130,7 @@ function reportDiagnostics(file: string, diagnostics: Diagnostic[]): CliResult {
 /** Compiles a file to a temporary binary, runs it, and captures its output. */
 function runFile(file: string): CliResult {
   if (readSource(file) === null) return fail(`cannot read '${file}'`);
-  const compiled = compileLinked(file);
+  const compiled = compileFile(file);
   if (compiled.code === null) return reportDiagnostics(file, compiled.diagnostics);
 
   const dir = mkdtempSync(join(tmpdir(), "vela-run-"));
@@ -158,7 +158,7 @@ function runFile(file: string): CliResult {
 /** Compiles a file to a native binary next to the caller (or at `output`). */
 function buildFile(file: string, output: string | undefined): CliResult {
   if (readSource(file) === null) return fail(`cannot read '${file}'`);
-  const compiled = compileLinked(file);
+  const compiled = compileFile(file);
   if (compiled.code === null) return reportDiagnostics(file, compiled.diagnostics);
 
   const outPath = output ?? basename(file).replace(/\.vela$/, "");
