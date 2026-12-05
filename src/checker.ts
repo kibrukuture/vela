@@ -581,6 +581,8 @@ export class Checker {
         return { kind: "function", params: [STRING], returnType: STRING };
       case "toString":
         return { kind: "function", params: [NUMBER], returnType: STRING };
+      case "lowercase":
+        return { kind: "function", params: [STRING], returnType: STRING };
       default:
         return null;
     }

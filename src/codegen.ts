@@ -50,6 +50,7 @@ const PRELUDE: string[] = [
   "#include <stdlib.h>",
   "#include <string.h>",
   "#include <math.h>",
+  "#include <ctype.h>",
   "#include <stdatomic.h>",
   "#include <pthread.h>",
   "#include <time.h>",
@@ -195,6 +196,13 @@ const PRELUDE: string[] = [
   "  }",
   "  char *out = malloc(strlen(buffer) + 1);",
   "  strcpy(out, buffer);",
+  "  return out;",
+  "}",
+  "static const char *vela_lowercase(const char *value) {",
+  "  size_t length = strlen(value);",
+  "  char *out = malloc(length + 1);",
+  "  for (size_t i = 0; i < length; i++) out[i] = (char)tolower((unsigned char)value[i]);",
+  "  out[length] = 0;",
   "  return out;",
   "}",
 ];
@@ -1416,6 +1424,8 @@ export class CodeGenerator {
           return `vela_getenv(${args[0] ?? '""'})`;
         case "toString":
           return `vela_number_to_string(${args[0] ?? "0"})`;
+        case "lowercase":
+          return `vela_lowercase(${args[0] ?? '""'})`;
       }
     }
     if (expression.callee.kind !== "identifier") {

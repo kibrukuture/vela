@@ -68,6 +68,7 @@ const BORROWING_BUILTINS: ReadonlySet<string> = new Set([
   "parseNumber",
   "getenv",
   "toString",
+  "lowercase",
   "argCount",
   "args",
   "now",

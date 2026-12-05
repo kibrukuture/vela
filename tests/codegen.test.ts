@@ -456,8 +456,9 @@ describe("C codegen", () => {
       print(find(trimmed, "world"));
       print(substring(trimmed, 0, 5));
       print(parseNumber("42") + 1);
+      print(lowercase("VeLa"));
     `;
-    expect(compileAndRun(source)).toBe("11\n6\nhello\n43\n");
+    expect(compileAndRun(source)).toBe("11\n6\nhello\n43\nvela\n");
   });
 
   test("string concatenation and number formatting", () => {
