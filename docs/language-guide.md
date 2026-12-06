@@ -88,6 +88,20 @@ Type arguments are inferred from call arguments and interface literal
 fields. Wrong type-argument counts are errors. Each concrete instantiation is
 monomorphized into its own C struct and function.
 
+## Closures
+
+Arrow functions are values and capture what they use:
+
+```vela
+let offset = 10;
+let add = (n: number): number => n + offset;
+print(add(5)); // 15
+```
+
+Captures follow ownership: Copy values are copied, move-only values
+(interfaces, enums, strings) are moved into the closure and cannot be used
+afterwards, and capturing a value while it is borrowed is an error.
+
 ## Enums and match
 
 Variants carry zero or one payload type:

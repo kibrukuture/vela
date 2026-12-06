@@ -503,15 +503,4 @@ describe("C codegen", () => {
   test("division is floating point", () => {
     expect(compileAndRun("print(1 / 2);\nprint(3 / 2);")).toBe("0.5\n1.5\n");
   });
-
-  test("unsupported constructs produce a diagnostic instead of bad C", () => {
-    const parsed = parse("let f = (x: number): number => x + 1;");
-    expect(parsed.diagnostics).toEqual([]);
-    const checker = new Checker();
-    expect(checker.check(parsed.program).diagnostics).toEqual([]);
-    const generated = generateC(parsed.program, checker.types);
-    expect(generated.diagnostics.map((d) => d.message)).toEqual([
-      "arrow functions are not supported by the C backend yet",
-    ]);
-  });
 });

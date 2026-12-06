@@ -1,5 +1,6 @@
 import type { Diagnostic, Span } from "./diagnostics";
 import { diagnostic } from "./diagnostics";
+import { freeIdentifiers } from "./captures";
 import type { Type } from "./checker";
 import type {
   ArrowFunction,
@@ -280,8 +281,33 @@ export class OwnershipChecker {
         borrows: 0,
       });
     }
+
+    // Captured outer variables are owned by the closure: the body works on
+    // fresh bindings instead of the outer ones.
+    const captures: { state: VariableState; span: Span }[] = [];
+    for (const [name, identifier] of freeIdentifiers(expression)) {
+      const outer = saved.lookup(name);
+      if (!outer) continue;
+      if (outer.moved) {
+        this.error(`use of moved value '${name}'`, identifier.span);
+        continue;
+      }
+      captures.push({ state: outer, span: identifier.span });
+      this.scope.declare({ name, type: outer.type, moved: false, borrows: 0 });
+    }
+
     if (expression.body.kind === "block") this.checkBlock(expression.body);
     else this.checkExpression(expression.body, false);
+
+    // Creating the closure moves every non-Copy capture into it.
+    for (const capture of captures) {
+      if (isCopy(capture.state.type)) continue;
+      if (capture.state.borrows > 0) {
+        this.error(`cannot move '${capture.state.name}' while it is borrowed`, capture.span);
+      } else {
+        capture.state.moved = true;
+      }
+    }
     this.scope = saved;
   }
 

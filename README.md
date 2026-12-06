@@ -143,8 +143,10 @@ vela/
 
 ## Limitations / next steps
 
-- Arrow functions are parsed and type-checked but the C backend reports
-  them as unsupported (no closures in C yet).
+- Arrow functions (closures) capture the values they use: Copy values are
+  copied, move-only values are moved into the closure. A closure cannot capture
+  a value that is currently borrowed, and a moved capture cannot be used
+  afterwards.
 - Borrows are statement-scoped rather than tied to the lifetime of a stored
   reference.
 - No methods, arrays, or general heap allocation yet; strings are static

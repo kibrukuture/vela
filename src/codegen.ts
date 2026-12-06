@@ -1,5 +1,6 @@
 import type { Diagnostic } from "./diagnostics";
 import { diagnostic } from "./diagnostics";
+import { freeIdentifiers } from "./captures";
 import {
   inferType,
   substitute,
@@ -9,6 +10,7 @@ import {
   type Type,
 } from "./checker";
 import type {
+  ArrowFunction,
   BlockStatement,
   EnumDeclaration,
   Expression,
@@ -471,7 +473,7 @@ export function cTypeOf(type: Type | undefined): string {
     case "reference":
       return `${cTypeOf(type.to)} *`;
     case "function":
-      return "void *";
+      return `Fn_${mangleType(type)}`;
     case "typeParam":
       return "double";
     case "thread":
@@ -523,6 +525,17 @@ interface StructField {
   type: Type;
 }
 
+interface ClosureCapture {
+  name: string;
+  type: Type;
+}
+
+interface ClosureInfo {
+  id: number;
+  arrow: ArrowFunction;
+  captures: ClosureCapture[];
+}
+
 interface StructDef {
   key: string;
   kind: "interface" | "enum";
@@ -559,6 +572,13 @@ export class CodeGenerator {
   private readonly channelInstances = new Map<string, Type>();
   /** Monomorphized Vec<T> instantiations. */
   private readonly vecInstances = new Map<string, Type>();
+  /** Function types used as values (closures). */
+  private readonly functionTypeInstances = new Map<string, FunctionType>();
+  /** Lifted closure functions. */
+  private readonly closures: ClosureInfo[] = [];
+  private readonly closureIds = new Map<ArrowFunction, number>();
+  /** Captured names of the closure currently being emitted. */
+  private captureEnv: Map<string, string> | null = null;
   /** Type parameter mapping of the instantiation currently being emitted. */
   private mapping = new Map<string, Type>();
   /** Counter for unique C temporaries. */
@@ -612,6 +632,7 @@ export class CodeGenerator {
     this.emitHandleTypedefs(writer);
     this.emitTypes(writer);
     this.emitHandleImpls(writer);
+    this.emitClosures(writer);
     this.emitPrototypes(writer);
     this.emitThreadWrappers(writer);
     this.emitGlobals(program, writer);
@@ -652,6 +673,17 @@ export class CodeGenerator {
 
   /** Definitions of the heap handles, after the structs they may contain. */
   private emitHandleImpls(writer: Writer): void {
+    if (this.functionTypeInstances.size > 0) {
+      writer.line("");
+      for (const [key, type] of this.functionTypeInstances) {
+        const name = `Fn_${key}`;
+        const params = type.params.map((param, i) => `${cTypeOf(param)} p${i}`).join(", ");
+        writer.line(`typedef struct ${name} ${name};`);
+        writer.line(
+          `struct ${name} { ${cTypeOf(type.returnType)} (*fn)(void *${params ? ", " + params : ""}); void *env; };`,
+        );
+      }
+    }
     if (this.arcInstances.size > 0) {
       writer.line("");
       for (const type of this.arcInstances.values()) {
@@ -793,6 +825,9 @@ export class CodeGenerator {
       case "function":
         for (const param of type.params) this.recordConcreteType(param);
         this.recordConcreteType(type.returnType);
+        if (!this.functionTypeInstances.has(mangleType(type))) {
+          this.functionTypeInstances.set(mangleType(type), type);
+        }
         return;
       default:
         return;
@@ -906,6 +941,7 @@ export class CodeGenerator {
         this.collectExpression(expression.value, mapping);
         return;
       case "arrow":
+        this.registerClosure(expression);
         if (expression.body.kind === "block") this.collectBlock(expression.body, mapping);
         else this.collectExpression(expression.body, mapping);
         return;
@@ -1244,6 +1280,8 @@ export class CodeGenerator {
       case "boolean":
         return expression.value ? "true" : "false";
       case "identifier": {
+        const captured = this.captureEnv?.get(expression.name);
+        if (captured) return captured;
         const variant = this.variantInfo.get(expression.name);
         if (variant) {
           if (variant.hasPayload) {
@@ -1302,8 +1340,7 @@ export class CodeGenerator {
       case "try":
         return this.tryExpression(expression);
       case "arrow":
-        this.error("arrow functions are not supported by the C backend yet", expression.span);
-        return "0";
+        return this.arrowValue(expression);
       case "error":
         return "0";
     }
@@ -1538,6 +1575,21 @@ export class CodeGenerator {
           return `vela_pty_close(${args[0] ?? "0"})`;
       }
     }
+    // Calls through a function value (for example a closure).
+    if (
+      expression.callee.kind !== "identifier" ||
+      !this.functionDecls.has(expression.callee.name)
+    ) {
+      const calleeType = substitute(
+        this.types.get(expression.callee) ?? ERROR_TYPE,
+        this.mapping,
+      );
+      if (calleeType.kind === "function") {
+        const args = expression.args.map((arg) => this.expression(arg)).join(", ");
+        const temp = this.temporary("v_fn");
+        return `({ ${cTypeOf(calleeType)} ${temp} = ${this.expression(expression.callee)}; ${temp}.fn(${temp}.env${args ? ", " + args : ""}); })`;
+      }
+    }
     if (expression.callee.kind !== "identifier") {
       this.error("only direct function calls are supported by the C backend", expression.span);
       return "0";
@@ -1607,6 +1659,101 @@ export class CodeGenerator {
     const name = `${prefix}_${this.temporaries}`;
     this.temporaries += 1;
     return name;
+  }
+
+  /** C name of a Vela value, honouring the captures of the current closure. */
+  private nameFor(name: string): string {
+    return this.captureEnv?.get(name) ?? `v_${name}`;
+  }
+
+  private registerClosure(arrow: ArrowFunction): number {
+    const existing = this.closureIds.get(arrow);
+    if (existing !== undefined) return existing;
+    const id = this.closures.length;
+    this.closureIds.set(arrow, id);
+    const captures: ClosureCapture[] = [];
+    for (const [name, identifier] of freeIdentifiers(arrow)) {
+      if (this.functionDecls.has(name)) continue;
+      const type = this.types.get(identifier);
+      if (!type) continue;
+      captures.push({ name, type });
+    }
+    this.closures.push({ id, arrow, captures });
+    return id;
+  }
+
+  /** Env structs and lifted functions for every closure. */
+  private emitClosures(writer: Writer): void {
+    if (this.closures.length === 0) return;
+    for (const closure of this.closures) {
+      const name = `Env_${closure.id}`;
+      if (closure.captures.length === 0) {
+        writer.line(`typedef struct ${name} { char unused; } ${name};`);
+      } else {
+        writer.line(`typedef struct ${name} {`);
+        for (const capture of closure.captures) {
+          writer.line(`${cTypeOf(capture.type)} v_${capture.name};`, 1);
+        }
+        writer.line(`} ${name};`);
+      }
+    }
+    for (const closure of this.closures) {
+      writer.line(`${this.closureSignature(closure)};`);
+    }
+    for (const closure of this.closures) {
+      this.emitClosure(closure, writer);
+    }
+  }
+
+  private closureSignature(closure: ClosureInfo): string {
+    const fnType = this.types.get(closure.arrow);
+    const returnType = fnType?.kind === "function" ? cTypeOf(fnType.returnType) : "void";
+    const params = closure.arrow.params.map((param, i) => {
+      const type = fnType?.kind === "function" ? fnType.params[i] : undefined;
+      return `${cTypeOf(type)} v_${param.name}`;
+    });
+    return `${returnType} v_closure_${closure.id}(void *raw${params.length > 0 ? `, ${params.join(", ")}` : ""})`;
+  }
+
+  private emitClosure(closure: ClosureInfo, writer: Writer): void {
+    const arrow = closure.arrow;
+    const env = `env_${closure.id}`;
+    writer.line("");
+    writer.line(`${this.closureSignature(closure)} {`);
+    if (closure.captures.length === 0) {
+      writer.line("  (void)raw;", 1);
+    } else {
+      writer.line(`  Env_${closure.id} *${env} = raw;`, 1);
+    }
+    const saved = this.captureEnv;
+    const mapping = new Map<string, string>();
+    for (const capture of closure.captures) {
+      mapping.set(capture.name, `${env}->v_${capture.name}`);
+    }
+    this.captureEnv = mapping;
+    if (arrow.body.kind === "block") {
+      for (const statement of arrow.body.statements) this.statement(statement, 1, writer);
+    } else {
+      writer.line(`  return ${this.expression(arrow.body)};`, 1);
+    }
+    this.captureEnv = saved;
+    writer.line("}");
+  }
+
+  private arrowValue(arrow: ArrowFunction): string {
+    const id = this.closureIds.get(arrow) ?? this.registerClosure(arrow);
+    const closure = this.closures[id];
+    if (!closure) return "0";
+    const type = substitute(this.types.get(arrow) ?? ERROR_TYPE, this.mapping);
+    if (type.kind !== "function") {
+      this.error("closure must have a function type", arrow.span);
+      return "0";
+    }
+    const env = `env_${id}`;
+    const assignments = closure.captures
+      .map((capture) => `${env}->v_${capture.name} = ${this.nameFor(capture.name)};`)
+      .join(" ");
+    return `({ Env_${id} *${env} = malloc(sizeof *${env}); ${assignments} (${cTypeOf(type)}){ v_closure_${id}, ${env} }; })`;
   }
 
   private isMutexInitializer(value: Expression | undefined): boolean {
