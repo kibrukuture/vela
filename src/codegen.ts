@@ -359,6 +359,7 @@ const PRELUDE: string[] = [
   "static double vela_stat_modified(VelaStat *info) { return info ? info->modified : 0; }",
   "static double vela_parse_number(const char *value) { return strtod(value, NULL); }",
   'static const char *vela_getenv(const char *name) { const char *value = getenv(name); return value ? value : ""; }',
+  "static bool vela_setenv(const char *name, const char *value) { return setenv(name, value, 1) == 0; }",
   "static const char *vela_concat(const char *a, const char *b) {",
   "  size_t an = strlen(a), bn = strlen(b);",
   "  char *out = malloc(an + bn + 1);",
@@ -2322,6 +2323,8 @@ export class CodeGenerator {
           return `vela_parse_number(${args[0] ?? '""'})`;
         case "getenv":
           return `vela_getenv(${args[0] ?? '""'})`;
+        case "setEnv":
+          return `vela_setenv(${args[0] ?? '""'}, ${args[1] ?? '""'})`;
         case "toString":
           return `vela_number_to_string(${args[0] ?? "0"})`;
         case "lowercase":

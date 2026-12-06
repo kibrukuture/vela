@@ -538,6 +538,19 @@ describe("C codegen", () => {
     expect(compileAndRun(source)).toBe("3\n7\n13\n5\nbroken\n\ninner\n");
   });
 
+  test("environment variables can be read and written", () => {
+    const source = `
+      print(setEnv("VELA_TEST_VALUE", "hello"));
+      print(getenv("VELA_TEST_VALUE"));
+      flush();
+      setEnv("VELA_TEST_VALUE", "second");
+      let process = spawn("printf %s $VELA_TEST_VALUE");
+      wait(process);
+      print("");
+    `;
+    expect(compileAndRun(source)).toBe("true\nhello\nsecond\n");
+  });
+
   test("file helpers", () => {
     const source = `
       let dir = "/tmp/vela-files-" + sha256(randomBytes(4));

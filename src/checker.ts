@@ -938,6 +938,8 @@ export class Checker {
         return { kind: "function", params: [STRING], returnType: NUMBER };
       case "getenv":
         return { kind: "function", params: [STRING], returnType: STRING };
+      case "setEnv":
+        return { kind: "function", params: [STRING, STRING], returnType: BOOL };
       case "toString":
         return { kind: "function", params: [NUMBER], returnType: STRING };
       case "lowercase":

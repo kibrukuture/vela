@@ -252,6 +252,7 @@ expose explicit `clone`/`drop` where applicable.
 | `append(path, text)`, `mkdir(path)`, `remove(path)`, `rename(from, to)` | file helpers |
 | `stat(path)`, `statExists`, `statIsDir`, `statSize`, `statModified` | path metadata |
 | `argCount()`, `args(i)` | process arguments |
+| `getenv(name)`, `setEnv(name, value)` | read/write environment variables |
 | `exit(code)` | terminate |
 | `now()`, `sleep(ms)` | monotonic clock, sleep |
 | `abs`, `min`, `max`, `floor`, `ceil`, `round`, `sqrt`, `pow`, `random` | math helpers |
