@@ -491,8 +491,10 @@ describe("C codegen", () => {
         print(found);
         print(readDir(${literal} + "/nested").length());
         print(readDir("/definitely/not/here").length());
+        print(isDir(${literal}));
+        print(isDir(${literal} + "/a.txt"));
       `;
-      expect(compileAndRun(source)).toBe("3\n1\n1\n0\n");
+      expect(compileAndRun(source)).toBe("3\n1\n1\n0\ntrue\nfalse\n");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

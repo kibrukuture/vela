@@ -61,6 +61,7 @@ const PRELUDE: string[] = [
   "#include <sys/wait.h>",
   "#include <signal.h>",
   "#include <dirent.h>",
+  "#include <sys/stat.h>",
   "",
   'static void vela_print_number(double value) { if (fmod(value, 1.0) == 0.0 && value > -1e15 && value < 1e15) { printf("%.0f\\n", value); } else { printf("%g\\n", value); } }',
   'static void vela_print_string(const char *value) { printf("%s\\n", value); }',
@@ -91,6 +92,11 @@ const PRELUDE: string[] = [
   "  if (!file) return false;",
   "  fclose(file);",
   "  return true;",
+  "}",
+  "static bool vela_is_dir(const char *path) {",
+  "  struct stat info;",
+  "  if (stat(path, &info) != 0) return false;",
+  "  return S_ISDIR(info.st_mode);",
   "}",
   'static const char *vela_read_line(void) {',
   "  static char buffer[4096];",
@@ -1464,6 +1470,8 @@ export class CodeGenerator {
           return `vela_write_file(${args[0] ?? '""'}, ${args[1] ?? '""'})`;
         case "exists":
           return `vela_file_exists(${args[0] ?? '""'})`;
+        case "isDir":
+          return `vela_is_dir(${args[0] ?? '""'})`;
         case "readLine":
           return "vela_read_line()";
         case "eprint":

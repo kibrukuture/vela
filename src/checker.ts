@@ -551,6 +551,8 @@ export class Checker {
         return { kind: "function", params: [STRING, STRING], returnType: BOOL };
       case "exists":
         return { kind: "function", params: [STRING], returnType: BOOL };
+      case "isDir":
+        return { kind: "function", params: [STRING], returnType: BOOL };
       case "readLine":
         return { kind: "function", params: [], returnType: STRING };
       case "eprint":

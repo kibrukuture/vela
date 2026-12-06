@@ -61,6 +61,7 @@ const BORROWING_BUILTINS: ReadonlySet<string> = new Set([
   "readDir",
   "writeFile",
   "exists",
+  "isDir",
   "readLine",
   "stringLength",
   "substring",
