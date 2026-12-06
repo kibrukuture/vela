@@ -1571,6 +1571,58 @@ export class CodeGenerator {
     }
     if (
       expression.callee.kind === "member" &&
+      (expression.callee.property === "map" ||
+        expression.callee.property === "filter" ||
+        expression.callee.property === "reduce" ||
+        expression.callee.property === "find" ||
+        expression.callee.property === "sort")
+    ) {
+      const objectType = substitute(
+        this.types.get(expression.callee.object) ?? ERROR_TYPE,
+        this.mapping,
+      );
+      if (objectType.kind === "vec") {
+        const source = objectType;
+        const suffix = mangleType(source);
+        const element = cTypeOf(source.inner);
+        const closureArg =
+          expression.callee.property === "reduce" ? expression.args[1] : expression.args[0];
+        const closureType = closureArg
+          ? substitute(this.types.get(closureArg) ?? ERROR_TYPE, this.mapping)
+          : ERROR_TYPE;
+        const inTemp = this.temporary("v_in");
+        const fnTemp = this.temporary("v_f");
+        const setup = `${cTypeOf(source)} ${inTemp} = ${this.expression(expression.callee.object)}; ${cTypeOf(closureType)} ${fnTemp} = ${closureArg ? this.expression(closureArg) : "0"};`;
+
+        if (expression.callee.property === "map") {
+          const result = substitute(this.types.get(expression) ?? ERROR_TYPE, this.mapping);
+          if (result.kind !== "vec") {
+            this.error("map must return a Vec", expression.span);
+            return "0";
+          }
+          const outSuffix = mangleType(result);
+          const out = this.temporary("v_out");
+          return `({ ${setup} ${cTypeOf(result)} ${out} = v_vec_new_${outSuffix}(); for (long i = 0; i < ${inTemp}->length; i++) { v_vec_push_${outSuffix}(${out}, ${fnTemp}.fn(${fnTemp}.env, ${inTemp}->items[i])); } ${out}; })`;
+        }
+        if (expression.callee.property === "filter") {
+          const out = this.temporary("v_out");
+          return `({ ${setup} ${cTypeOf(source)} ${out} = v_vec_new_${suffix}(); for (long i = 0; i < ${inTemp}->length; i++) { if (${fnTemp}.fn(${fnTemp}.env, ${inTemp}->items[i])) { v_vec_push_${suffix}(${out}, ${inTemp}->items[i]); } } ${out}; })`;
+        }
+        if (expression.callee.property === "reduce") {
+          const result = substitute(this.types.get(expression) ?? ERROR_TYPE, this.mapping);
+          const accumulator = this.temporary("v_acc");
+          const initial = expression.args[0] ? this.expression(expression.args[0]) : "0";
+          return `({ ${setup} ${cTypeOf(result)} ${accumulator} = ${initial}; for (long i = 0; i < ${inTemp}->length; i++) { ${accumulator} = ${fnTemp}.fn(${fnTemp}.env, ${accumulator}, ${inTemp}->items[i]); } ${accumulator}; })`;
+        }
+        if (expression.callee.property === "find") {
+          const found = this.temporary("v_found");
+          return `({ ${setup} ${element} ${found} = { 0 }; for (long i = 0; i < ${inTemp}->length; i++) { if (${fnTemp}.fn(${fnTemp}.env, ${inTemp}->items[i])) { ${found} = ${inTemp}->items[i]; break; } } ${found}; })`;
+        }
+        return `({ ${setup} for (long i = 1; i < ${inTemp}->length; i++) { ${element} v_key = ${inTemp}->items[i]; long j = i - 1; while (j >= 0 && ${fnTemp}.fn(${fnTemp}.env, ${inTemp}->items[j], v_key) > 0) { ${inTemp}->items[j + 1] = ${inTemp}->items[j]; j--; } ${inTemp}->items[j + 1] = v_key; } })`;
+      }
+    }
+    if (
+      expression.callee.kind === "member" &&
       (expression.callee.property === "insert" ||
         expression.callee.property === "contains" ||
         expression.callee.property === "remove" ||

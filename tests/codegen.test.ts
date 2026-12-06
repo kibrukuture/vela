@@ -424,6 +424,27 @@ describe("C codegen", () => {
     expect(compileAndRun(source)).toBe("ping\n");
   });
 
+  test("vec helpers take function values", () => {
+    const source = `
+      let numbers: Vec<number> = vec();
+      numbers.push(3);
+      numbers.push(1);
+      numbers.push(2);
+      let doubled: Vec<number> = numbers.map((n: number): number => n * 2);
+      print(doubled.get(0) + doubled.get(1) + doubled.get(2));
+      let evens: Vec<number> = numbers.filter((n: number): bool => n % 2 == 0);
+      print(evens.length());
+      let total: number = numbers.reduce(0, (acc: number, n: number): number => acc + n);
+      print(total);
+      let found: number = numbers.find((n: number): bool => n == 2);
+      print(found);
+      numbers.sort((a: number, b: number): number => a - b);
+      print(numbers.get(0));
+      print(numbers.get(2));
+    `;
+    expect(compileAndRun(source)).toBe("12\n1\n6\n2\n1\n3\n");
+  });
+
   test("map and set collections", () => {
     const source = `
       let scores: Map<string, number> = map();

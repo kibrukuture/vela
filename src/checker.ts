@@ -1333,6 +1333,62 @@ export class Checker {
           if (expression.property === "removeAt") {
             return { kind: "function", params: [NUMBER], returnType: VOID };
           }
+          if (expression.property === "map") {
+            return {
+              kind: "function",
+              typeParams: ["U"],
+              params: [
+                {
+                  kind: "function",
+                  params: [object.inner],
+                  returnType: { kind: "typeParam", name: "U" },
+                },
+              ],
+              returnType: { kind: "vec", inner: { kind: "typeParam", name: "U" } },
+            };
+          }
+          if (expression.property === "filter") {
+            return {
+              kind: "function",
+              params: [{ kind: "function", params: [object.inner], returnType: BOOL }],
+              returnType: object,
+            };
+          }
+          if (expression.property === "reduce") {
+            return {
+              kind: "function",
+              typeParams: ["U"],
+              params: [
+                { kind: "typeParam", name: "U" },
+                {
+                  kind: "function",
+                  params: [{ kind: "typeParam", name: "U" }, object.inner],
+                  returnType: { kind: "typeParam", name: "U" },
+                },
+              ],
+              returnType: { kind: "typeParam", name: "U" },
+            };
+          }
+          if (expression.property === "find") {
+            return {
+              kind: "function",
+              params: [{ kind: "function", params: [object.inner], returnType: BOOL }],
+              returnType: object.inner,
+            };
+          }
+          if (expression.property === "sort") {
+            return {
+              kind: "function",
+              params: [
+                {
+                  kind: "function",
+                  params: [object.inner, object.inner],
+                  returnType: NUMBER,
+                },
+              ],
+              returnType: VOID,
+            };
+          }
           this.error(`'Vec' has no member '${expression.property}'`, expression.span);
           return ERROR;
         }
