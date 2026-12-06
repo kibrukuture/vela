@@ -1906,7 +1906,7 @@ export class CodeGenerator {
         }
         if (this.functionDecls.has(expression.name)) {
           this.error(
-            "functions are not first-class values in the C backend yet",
+            `functions are not first-class values in the C backend yet ('${expression.name}')`,
             expression.span,
           );
           return "0";
