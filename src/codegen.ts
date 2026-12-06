@@ -333,6 +333,30 @@ const PRELUDE: string[] = [
   "  fprintf(stderr, \"panic: %s (%s:%g:%g)\\n\", message, file, line, column);",
   "  exit(101);",
   "}",
+  "static bool vela_append_file(const char *path, const char *text) {",
+  "  FILE *file = fopen(path, \"ab\");",
+  "  if (!file) return false;",
+  "  bool ok = fputs(text, file) >= 0;",
+  "  fclose(file);",
+  "  return ok;",
+  "}",
+  "static bool vela_mkdir(const char *path) { return mkdir(path, 0755) == 0; }",
+  "static bool vela_remove(const char *path) { return remove(path) == 0; }",
+  "static bool vela_rename(const char *from, const char *to) { return rename(from, to) == 0; }",
+  "typedef struct VelaStat { bool exists; bool isDirectory; double size; double modified; } VelaStat;",
+  "static VelaStat *vela_stat(const char *path) {",
+  "  VelaStat *info = malloc(sizeof *info);",
+  "  struct stat raw;",
+  "  info->exists = stat(path, &raw) == 0;",
+  "  info->isDirectory = info->exists && S_ISDIR(raw.st_mode);",
+  "  info->size = info->exists ? (double)raw.st_size : 0;",
+  "  info->modified = info->exists ? (double)raw.st_mtime : 0;",
+  "  return info;",
+  "}",
+  "static bool vela_stat_exists(VelaStat *info) { return info ? info->exists : false; }",
+  "static bool vela_stat_is_dir(VelaStat *info) { return info ? info->isDirectory : false; }",
+  "static double vela_stat_size(VelaStat *info) { return info ? info->size : 0; }",
+  "static double vela_stat_modified(VelaStat *info) { return info ? info->modified : 0; }",
   "static double vela_parse_number(const char *value) { return strtod(value, NULL); }",
   'static const char *vela_getenv(const char *name) { const char *value = getenv(name); return value ? value : ""; }',
   "static const char *vela_concat(const char *a, const char *b) {",
@@ -888,6 +912,8 @@ export function cTypeOf(type: Type | undefined): string {
       return "VelaPty *";
     case "json":
       return "VelaJson *";
+    case "fileStat":
+      return "VelaStat *";
     case "arc":
       return `A_${mangleType(type)}`;
     case "channel":
@@ -2368,6 +2394,24 @@ export class CodeGenerator {
           return `vela_random_bytes(${args[0] ?? "0"})`;
         case "panic":
           return `vela_panic(${args[0] ?? '""'}, ${cStringLiteral(this.file)}, ${span.line}.0, ${span.column}.0)`;
+        case "append":
+          return `vela_append_file(${args[0] ?? '""'}, ${args[1] ?? '""'})`;
+        case "mkdir":
+          return `vela_mkdir(${args[0] ?? '""'})`;
+        case "remove":
+          return `vela_remove(${args[0] ?? '""'})`;
+        case "rename":
+          return `vela_rename(${args[0] ?? '""'}, ${args[1] ?? '""'})`;
+        case "stat":
+          return `vela_stat(${args[0] ?? '""'})`;
+        case "statExists":
+          return `vela_stat_exists(${args[0] ?? "0"})`;
+        case "statIsDir":
+          return `vela_stat_is_dir(${args[0] ?? "0"})`;
+        case "statSize":
+          return `vela_stat_size(${args[0] ?? "0"})`;
+        case "statModified":
+          return `vela_stat_modified(${args[0] ?? "0"})`;
       }
     }
     // Calls through a function value (for example a closure).

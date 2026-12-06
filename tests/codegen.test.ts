@@ -538,6 +538,28 @@ describe("C codegen", () => {
     expect(compileAndRun(source)).toBe("3\n7\n13\n5\nbroken\n\ninner\n");
   });
 
+  test("file helpers", () => {
+    const source = `
+      let dir = "/tmp/vela-files-" + sha256(randomBytes(4));
+      print(mkdir(dir));
+      writeFile(dir + "/a.txt", "one");
+      print(append(dir + "/a.txt", " two"));
+      print(readFile(dir + "/a.txt"));
+      print(rename(dir + "/a.txt", dir + "/b.txt"));
+      print(exists(dir + "/a.txt"));
+      print(exists(dir + "/b.txt"));
+      print(statExists(stat(dir)));
+      print(statIsDir(stat(dir)));
+      print(statSize(stat(dir + "/b.txt")));
+      print(remove(dir + "/b.txt"));
+      print(exists(dir + "/b.txt"));
+      print(statExists(stat(dir + "/b.txt")));
+    `;
+    expect(compileAndRun(source)).toBe(
+      "true\ntrue\none two\ntrue\nfalse\ntrue\ntrue\ntrue\n7\ntrue\nfalse\nfalse\n",
+    );
+  });
+
   test("sha256 and randomBytes", () => {
     const source = `
       print(sha256(""));

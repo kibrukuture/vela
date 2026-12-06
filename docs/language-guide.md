@@ -249,6 +249,8 @@ expose explicit `clone`/`drop` where applicable.
 | `readLine()` | `string` from stdin |
 | `readAll()`, `write(text)`, `ewrite(text)`, `flush()` | stdin to EOF, stdout/stderr without a newline, flush |
 | `readFile(path)`, `writeFile(path, text)`, `exists(path)` | file I/O |
+| `append(path, text)`, `mkdir(path)`, `remove(path)`, `rename(from, to)` | file helpers |
+| `stat(path)`, `statExists`, `statIsDir`, `statSize`, `statModified` | path metadata |
 | `argCount()`, `args(i)` | process arguments |
 | `exit(code)` | terminate |
 | `now()`, `sleep(ms)` | monotonic clock, sleep |

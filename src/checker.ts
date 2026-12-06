@@ -31,6 +31,7 @@ export type Type =
   | ProcessType
   | WindowType
   | PtyType
+  | FileStatType
   | UnionType
   | LiteralType
   | JsonType
@@ -134,6 +135,11 @@ export interface PtyType {
   kind: "pty";
 }
 
+/** Metadata for one filesystem path. */
+export interface FileStatType {
+  kind: "fileStat";
+}
+
 /** `A | B`: one of several types. */
 export interface UnionType {
   kind: "union";
@@ -168,6 +174,7 @@ const PROCESS: Type = { kind: "process" };
 const WINDOW: Type = { kind: "window" };
 const PTY: Type = { kind: "pty" };
 const JSON: Type = { kind: "json" };
+const FILE_STAT: Type = { kind: "fileStat" };
 const ERROR: Type = { kind: "error" };
 
 /** Map keys and Set elements need equality, which only these provide. */
@@ -237,6 +244,8 @@ export function typeToString(type: Type): string {
       return type.literalKind === "string" ? `"${String(type.value)}"` : String(type.value);
     case "json":
       return "Json";
+    case "fileStat":
+      return "FileStat";
     case "error":
       return "<error>";
   }
@@ -572,6 +581,7 @@ export class Checker {
           Process: PROCESS,
           Pty: PTY,
           Json: JSON,
+          FileStat: FILE_STAT,
         };
         const simpleType = simpleTypes[node.name];
         if (simpleType) {
@@ -995,6 +1005,21 @@ export class Checker {
         return { kind: "function", params: [NUMBER], returnType: STRING };
       case "panic":
         return { kind: "function", params: [STRING], returnType: VOID };
+      case "append":
+        return { kind: "function", params: [STRING, STRING], returnType: BOOL };
+      case "mkdir":
+      case "remove":
+        return { kind: "function", params: [STRING], returnType: BOOL };
+      case "rename":
+        return { kind: "function", params: [STRING, STRING], returnType: BOOL };
+      case "stat":
+        return { kind: "function", params: [STRING], returnType: FILE_STAT };
+      case "statExists":
+      case "statIsDir":
+        return { kind: "function", params: [FILE_STAT], returnType: BOOL };
+      case "statSize":
+      case "statModified":
+        return { kind: "function", params: [FILE_STAT], returnType: NUMBER };
       default:
         return null;
     }

@@ -124,6 +124,15 @@ const BORROWING_BUILTINS: ReadonlySet<string> = new Set([
   "sha256",
   "randomBytes",
   "panic",
+  "append",
+  "mkdir",
+  "remove",
+  "rename",
+  "stat",
+  "statExists",
+  "statIsDir",
+  "statSize",
+  "statModified",
 ]);
 
 /**
