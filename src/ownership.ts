@@ -91,6 +91,23 @@ const BORROWING_BUILTINS: ReadonlySet<string> = new Set([
   "ptyRead",
   "ptyWrite",
   "ptyClose",
+  "parseJson",
+  "stringifyJson",
+  "jsonKind",
+  "jsonGet",
+  "jsonAt",
+  "jsonLength",
+  "jsonString",
+  "jsonNumber",
+  "jsonBool",
+  "jsonText",
+  "jsonNumberValue",
+  "jsonBoolValue",
+  "jsonNullValue",
+  "jsonArrayValue",
+  "jsonObjectValue",
+  "jsonAppend",
+  "jsonInsert",
 ]);
 
 /**
@@ -110,6 +127,7 @@ export function isCopy(type: Type | undefined): boolean {
     case "socket":
     case "process":
     case "window":
+    case "json":
     case "error":
       return true;
     case "string":

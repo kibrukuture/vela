@@ -424,6 +424,46 @@ describe("C codegen", () => {
     expect(compileAndRun(source)).toBe("ping\n");
   });
 
+  test("json parse and stringify", () => {
+    const source = `
+      let value = parseJson("{\\"name\\":\\"vela\\",\\"count\\":42,\\"ok\\":true,\\"items\\":[1,2,null],\\"nested\\":{\\"deep\\":\\"yes\\"}}");
+      print(jsonKind(value));
+      print(jsonLength(value));
+      print(jsonString(jsonGet(value, "name")));
+      print(jsonNumber(jsonGet(value, "count")));
+      print(jsonBool(jsonGet(value, "ok")));
+      print(jsonLength(jsonGet(value, "items")));
+      print(jsonNumber(jsonAt(jsonGet(value, "items"), 1)));
+      print(jsonKind(jsonAt(jsonGet(value, "items"), 2)));
+      print(jsonString(jsonGet(jsonGet(value, "nested"), "deep")));
+      print(stringifyJson(value));
+
+      let text = parseJson("\\"hello\\"");
+      print(jsonKind(text));
+      print(jsonString(text));
+
+      let flag = parseJson("false");
+      print(jsonKind(flag));
+      print(jsonBool(flag));
+
+      print(jsonKind(parseJson("null")));
+      print(jsonKind(parseJson("{bad")));
+
+      let object = jsonObjectValue();
+      jsonInsert(object, "a", jsonNumberValue(1));
+      jsonInsert(object, "b", jsonText("two"));
+      print(stringifyJson(object));
+
+      let array = jsonArrayValue();
+      jsonAppend(array, jsonBoolValue(true));
+      jsonAppend(array, jsonNullValue());
+      print(stringifyJson(array));
+    `;
+    expect(compileAndRun(source)).toBe(
+      'object\n5\nvela\n42\ntrue\n3\n2\nnull\nyes\n{"name":"vela","count":42,"ok":true,"items":[1,2,null],"nested":{"deep":"yes"}}\nstring\nhello\nbool\nfalse\nnull\nerror\n{"a":1,"b":"two"}\n[true,null]\n',
+    );
+  });
+
   test("vec extras", () => {
     const source = `
       let numbers: Vec<number> = vec();

@@ -273,6 +273,249 @@ const PTY_BUILTINS: ReadonlySet<string> = new Set([
   "ptyClose",
 ]);
 
+const JSON_BUILTINS: ReadonlySet<string> = new Set([
+  "parseJson",
+  "stringifyJson",
+  "jsonKind",
+  "jsonGet",
+  "jsonAt",
+  "jsonLength",
+  "jsonString",
+  "jsonNumber",
+  "jsonBool",
+  "jsonText",
+  "jsonNumberValue",
+  "jsonBoolValue",
+  "jsonNullValue",
+  "jsonArrayValue",
+  "jsonObjectValue",
+  "jsonAppend",
+  "jsonInsert",
+]);
+
+/** JSON tree, emitted only for programs that use json builtins. */
+const JSON_PRELUDE: string[] = [
+  "typedef enum { VELA_JSON_NULL, VELA_JSON_BOOL, VELA_JSON_NUMBER, VELA_JSON_STRING, VELA_JSON_ARRAY, VELA_JSON_OBJECT, VELA_JSON_ERROR } VelaJsonKind;",
+  "typedef struct VelaJson VelaJson;",
+  "struct VelaJson { VelaJsonKind kind; double number; bool boolean; char *text; VelaJson **items; char **keys; long length; long capacity; };",
+  "static VelaJson *vela_json_make(VelaJsonKind kind) {",
+  "  VelaJson *node = malloc(sizeof *node);",
+  "  node->kind = kind;",
+  "  node->number = 0;",
+  "  node->boolean = false;",
+  "  node->text = NULL;",
+  "  node->items = NULL;",
+  "  node->keys = NULL;",
+  "  node->length = 0;",
+  "  node->capacity = 0;",
+  "  return node;",
+  "}",
+  "static VelaJson *vela_json_error(void) { return vela_json_make(VELA_JSON_ERROR); }",
+  "static void vela_json_grow(VelaJson *node) {",
+  "  if (node->length < node->capacity) return;",
+  "  node->capacity = node->capacity == 0 ? 4 : node->capacity * 2;",
+  "  node->items = realloc(node->items, sizeof(VelaJson *) * (size_t)node->capacity);",
+  "  if (node->kind == VELA_JSON_OBJECT) node->keys = realloc(node->keys, sizeof(char *) * (size_t)node->capacity);",
+  "}",
+  "static void vela_json_put(VelaJson *object, char *key, VelaJson *value) {",
+  "  vela_json_grow(object);",
+  "  object->keys[object->length] = key;",
+  "  object->items[object->length] = value;",
+  "  object->length++;",
+  "}",
+  "static void vela_json_push(VelaJson *array, VelaJson *value) {",
+  "  vela_json_grow(array);",
+  "  array->items[array->length++] = value;",
+  "}",
+  "static const char *vela_json_skip(const char *cursor) { while (*cursor == ' ' || *cursor == '\\t' || *cursor == '\\n' || *cursor == '\\r') cursor++; return cursor; }",
+  "static char *vela_json_parse_string(const char **cursor) {",
+  "  const char *c = *cursor;",
+  "  if (*c != '\"') return NULL;",
+  "  c++;",
+  "  size_t capacity = 16, length = 0;",
+  "  char *out = malloc(capacity);",
+  "  while (*c && *c != '\"') {",
+  "    char ch = *c;",
+  "    if (ch == '\\\\') {",
+  "      c++;",
+  "      char escape = *c;",
+  "      if (escape == 'n') ch = '\\n';",
+  "      else if (escape == 't') ch = '\\t';",
+  "      else if (escape == 'r') ch = '\\r';",
+  "      else ch = escape;",
+  "      c++;",
+  "    } else {",
+  "      c++;",
+  "    }",
+  "    if (length + 1 >= capacity) { capacity *= 2; out = realloc(out, capacity); }",
+  "    out[length++] = ch;",
+  "  }",
+  "  if (*c != '\"') { free(out); return NULL; }",
+  "  c++;",
+  "  out[length] = 0;",
+  "  *cursor = c;",
+  "  return out;",
+  "}",
+  "static VelaJson *vela_json_parse_value(const char **cursor) {",
+  "  const char *c = vela_json_skip(*cursor);",
+  "  if (*c == '{') {",
+  "    VelaJson *object = vela_json_make(VELA_JSON_OBJECT);",
+  "    c = vela_json_skip(c + 1);",
+  "    while (*c && *c != '}') {",
+  "      char *key = vela_json_parse_string(&c);",
+  "      if (!key) return vela_json_error();",
+  "      c = vela_json_skip(c);",
+  "      if (*c != ':') return vela_json_error();",
+  "      c = vela_json_skip(c + 1);",
+  "      VelaJson *value = vela_json_parse_value(&c);",
+  "      vela_json_put(object, key, value);",
+  "      c = vela_json_skip(c);",
+  "      if (*c == ',') c = vela_json_skip(c + 1);",
+  "    }",
+  "    if (*c != '}') return vela_json_error();",
+  "    *cursor = c + 1;",
+  "    return object;",
+  "  }",
+  "  if (*c == '[') {",
+  "    VelaJson *array = vela_json_make(VELA_JSON_ARRAY);",
+  "    c = vela_json_skip(c + 1);",
+  "    while (*c && *c != ']') {",
+  "      VelaJson *value = vela_json_parse_value(&c);",
+  "      vela_json_push(array, value);",
+  "      c = vela_json_skip(c);",
+  "      if (*c == ',') c = vela_json_skip(c + 1);",
+  "    }",
+  "    if (*c != ']') return vela_json_error();",
+  "    *cursor = c + 1;",
+  "    return array;",
+  "  }",
+  "  if (*c == '\"') {",
+  "    char *text = vela_json_parse_string(&c);",
+  "    if (!text) return vela_json_error();",
+  "    VelaJson *node = vela_json_make(VELA_JSON_STRING);",
+  "    node->text = text;",
+  "    *cursor = c;",
+  "    return node;",
+  "  }",
+  "  if (strncmp(c, \"true\", 4) == 0) { VelaJson *node = vela_json_make(VELA_JSON_BOOL); node->boolean = true; *cursor = c + 4; return node; }",
+  "  if (strncmp(c, \"false\", 5) == 0) { VelaJson *node = vela_json_make(VELA_JSON_BOOL); node->boolean = false; *cursor = c + 5; return node; }",
+  "  if (strncmp(c, \"null\", 4) == 0) { VelaJson *node = vela_json_make(VELA_JSON_NULL); *cursor = c + 4; return node; }",
+  "  char *end = NULL;",
+  "  double number = strtod(c, &end);",
+  "  if (end == c) return vela_json_error();",
+  "  VelaJson *node = vela_json_make(VELA_JSON_NUMBER);",
+  "  node->number = number;",
+  "  *cursor = end;",
+  "  return node;",
+  "}",
+  "static VelaJson *vela_json_parse(const char *text) {",
+  "  const char *cursor = text;",
+  "  VelaJson *value = vela_json_parse_value(&cursor);",
+  "  cursor = vela_json_skip(cursor);",
+  "  if (*cursor != 0) return vela_json_error();",
+  "  return value;",
+  "}",
+  "static const char *vela_json_kind(VelaJson *value) {",
+  '  if (!value) return "error";',
+  '  if (value->kind == VELA_JSON_NULL) return "null";',
+  '  if (value->kind == VELA_JSON_BOOL) return "bool";',
+  '  if (value->kind == VELA_JSON_NUMBER) return "number";',
+  '  if (value->kind == VELA_JSON_STRING) return "string";',
+  '  if (value->kind == VELA_JSON_ARRAY) return "array";',
+  '  if (value->kind == VELA_JSON_OBJECT) return "object";',
+  '  return "error";',
+  "}",
+  "static VelaJson *vela_json_get(VelaJson *value, const char *key) {",
+  "  if (!value || value->kind != VELA_JSON_OBJECT) return vela_json_error();",
+  "  for (long i = 0; i < value->length; i++) {",
+  "    if (strcmp(value->keys[i], key) == 0) return value->items[i];",
+  "  }",
+  "  return vela_json_error();",
+  "}",
+  "static VelaJson *vela_json_at(VelaJson *value, double index) {",
+  "  if (!value || value->kind != VELA_JSON_ARRAY) return vela_json_error();",
+  "  long i = (long)index;",
+  "  if (i < 0 || i >= value->length) return vela_json_error();",
+  "  return value->items[i];",
+  "}",
+  "static double vela_json_length(VelaJson *value) {",
+  "  if (!value) return 0;",
+  "  if (value->kind != VELA_JSON_ARRAY && value->kind != VELA_JSON_OBJECT) return 0;",
+  "  return (double)value->length;",
+  "}",
+  'static const char *vela_json_string(VelaJson *value) { return value && value->kind == VELA_JSON_STRING && value->text ? value->text : ""; }',
+  "static double vela_json_number(VelaJson *value) { return value && value->kind == VELA_JSON_NUMBER ? value->number : 0; }",
+  "static bool vela_json_bool(VelaJson *value) { return value && value->kind == VELA_JSON_BOOL && value->boolean; }",
+  "static VelaJson *vela_json_text(const char *text) {",
+  "  VelaJson *node = vela_json_make(VELA_JSON_STRING);",
+  "  size_t length = strlen(text);",
+  "  node->text = malloc(length + 1);",
+  "  memcpy(node->text, text, length + 1);",
+  "  return node;",
+  "}",
+  "static VelaJson *vela_json_number_value(double number) { VelaJson *node = vela_json_make(VELA_JSON_NUMBER); node->number = number; return node; }",
+  "static VelaJson *vela_json_bool_value(bool boolean) { VelaJson *node = vela_json_make(VELA_JSON_BOOL); node->boolean = boolean; return node; }",
+  "static VelaJson *vela_json_null_value(void) { return vela_json_make(VELA_JSON_NULL); }",
+  "static VelaJson *vela_json_array_value(void) { return vela_json_make(VELA_JSON_ARRAY); }",
+  "static VelaJson *vela_json_object_value(void) { return vela_json_make(VELA_JSON_OBJECT); }",
+  "static void vela_json_append(VelaJson *array, VelaJson *value) { if (array) vela_json_push(array, value); }",
+  "static void vela_json_insert(VelaJson *object, const char *key, VelaJson *value) {",
+  "  if (!object) return;",
+  "  size_t length = strlen(key);",
+  "  char *copy = malloc(length + 1);",
+  "  memcpy(copy, key, length + 1);",
+  "  vela_json_put(object, copy, value);",
+  "}",
+  "static const char *vela_json_stringify(VelaJson *value) {",
+  '  if (!value) return "null";',
+  '  if (value->kind == VELA_JSON_NULL) return "null";',
+  '  if (value->kind == VELA_JSON_BOOL) return value->boolean ? "true" : "false";',
+  "  if (value->kind == VELA_JSON_NUMBER) {",
+  "    char buffer[64];",
+  '    snprintf(buffer, sizeof buffer, "%g", value->number);',
+  "    char *out = malloc(strlen(buffer) + 1);",
+  "    strcpy(out, buffer);",
+  "    return out;",
+  "  }",
+  "  if (value->kind == VELA_JSON_STRING) {",
+  '    const char *text = value->text ? value->text : "";',
+  "    size_t length = strlen(text);",
+  "    char *out = malloc(length * 2 + 3);",
+  "    size_t write = 0;",
+  "    out[write++] = '\"';",
+  "    for (size_t i = 0; i < length; i++) {",
+  "      char ch = text[i];",
+  "      if (ch == '\"' || ch == '\\\\') { out[write++] = '\\\\'; out[write++] = ch; }",
+  "      else if (ch == '\\n') { out[write++] = '\\\\'; out[write++] = 'n'; }",
+  "      else out[write++] = ch;",
+  "    }",
+  "    out[write++] = '\"';",
+  "    out[write] = 0;",
+  "    return out;",
+  "  }",
+  "  if (value->kind == VELA_JSON_ARRAY) {",
+  '    const char *out = "[";',
+  "    for (long i = 0; i < value->length; i++) {",
+  '      if (i > 0) out = vela_concat(out, ",");',
+  "      out = vela_concat(out, vela_json_stringify(value->items[i]));",
+  "    }",
+  '    return vela_concat(out, "]");',
+  "  }",
+  "  if (value->kind == VELA_JSON_OBJECT) {",
+  '    const char *out = "{";',
+  "    for (long i = 0; i < value->length; i++) {",
+  '      if (i > 0) out = vela_concat(out, ",");',
+  '      out = vela_concat(out, "\\"");',
+  "      out = vela_concat(out, value->keys[i]);",
+  '      out = vela_concat(out, "\\":");',
+  "      out = vela_concat(out, vela_json_stringify(value->items[i]));",
+  "    }",
+  '    return vela_concat(out, "}");',
+  "  }",
+  '  return "null";',
+  "}",
+];
+
 /** SDL2 window/render/text shim, emitted only for programs that use `ui`. */
 const UI_PRELUDE: string[] = [
   "#include <SDL2/SDL.h>",
@@ -546,6 +789,8 @@ export function cTypeOf(type: Type | undefined): string {
       return "VelaWindow *";
     case "pty":
       return "VelaPty *";
+    case "json":
+      return "VelaJson *";
     case "arc":
       return `A_${mangleType(type)}`;
     case "channel":
@@ -653,6 +898,8 @@ export class CodeGenerator {
   private usesUI = false;
   /** True when the program uses the PTY shim. */
   private usesPty = false;
+  /** True when the program uses the JSON shim. */
+  private usesJson = false;
   /** Return type of the function being emitted, for `?`. */
   private currentReturn: Type | undefined;
 
@@ -694,6 +941,9 @@ export class CodeGenerator {
     }
     if (this.usesPty) {
       for (const line of PTY_PRELUDE) writer.line(line);
+    }
+    if (this.usesJson) {
+      for (const line of JSON_PRELUDE) writer.line(line);
     }
     this.emitHandleTypedefs(writer);
     this.emitTypes(writer);
@@ -1047,6 +1297,9 @@ export class CodeGenerator {
         }
         if (expression.callee.kind === "identifier" && PTY_BUILTINS.has(expression.callee.name)) {
           this.usesPty = true;
+        }
+        if (expression.callee.kind === "identifier" && JSON_BUILTINS.has(expression.callee.name)) {
+          this.usesJson = true;
         }
         this.collectExpression(expression.callee, mapping);
         for (const arg of expression.args) this.collectExpression(arg, mapping);
@@ -1908,6 +2161,40 @@ export class CodeGenerator {
           return `vela_pty_write(${args[0] ?? "0"}, ${args[1] ?? '""'})`;
         case "ptyClose":
           return `vela_pty_close(${args[0] ?? "0"})`;
+        case "parseJson":
+          return `vela_json_parse(${args[0] ?? '""'})`;
+        case "stringifyJson":
+          return `vela_json_stringify(${args[0] ?? "0"})`;
+        case "jsonKind":
+          return `vela_json_kind(${args[0] ?? "0"})`;
+        case "jsonGet":
+          return `vela_json_get(${args[0] ?? "0"}, ${args[1] ?? '""'})`;
+        case "jsonAt":
+          return `vela_json_at(${args[0] ?? "0"}, ${args[1] ?? "0"})`;
+        case "jsonLength":
+          return `vela_json_length(${args[0] ?? "0"})`;
+        case "jsonString":
+          return `vela_json_string(${args[0] ?? "0"})`;
+        case "jsonNumber":
+          return `vela_json_number(${args[0] ?? "0"})`;
+        case "jsonBool":
+          return `vela_json_bool(${args[0] ?? "0"})`;
+        case "jsonText":
+          return `vela_json_text(${args[0] ?? '""'})`;
+        case "jsonNumberValue":
+          return `vela_json_number_value(${args[0] ?? "0"})`;
+        case "jsonBoolValue":
+          return `vela_json_bool_value(${args[0] ?? "false"})`;
+        case "jsonNullValue":
+          return "vela_json_null_value()";
+        case "jsonArrayValue":
+          return "vela_json_array_value()";
+        case "jsonObjectValue":
+          return "vela_json_object_value()";
+        case "jsonAppend":
+          return `vela_json_append(${args[0] ?? "0"}, ${args[1] ?? "0"})`;
+        case "jsonInsert":
+          return `vela_json_insert(${args[0] ?? "0"}, ${args[1] ?? '""'}, ${args[2] ?? "0"})`;
       }
     }
     // Calls through a function value (for example a closure).

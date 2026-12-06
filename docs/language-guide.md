@@ -238,6 +238,12 @@ and `split(separator)` (which returns `Vec<string>`). `Vec<T>` has `push`, `get`
 `slice(start, end)`, `some`, `every`, `map`, `filter`, `reduce`, `find` and
 `sort`.
 
+JSON is available through a `Json` value type: `parseJson(text)`,
+`stringifyJson(value)`, the accessors `jsonKind`, `jsonGet`, `jsonAt`,
+`jsonLength`, `jsonString`, `jsonNumber`, `jsonBool`, and the constructors
+`jsonText`, `jsonNumberValue`, `jsonBoolValue`, `jsonNullValue`,
+`jsonArrayValue`, `jsonObjectValue`, `jsonAppend` and `jsonInsert`.
+
 ## Modules and packages
 
 ```vela

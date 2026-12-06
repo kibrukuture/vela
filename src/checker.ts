@@ -33,6 +33,7 @@ export type Type =
   | PtyType
   | UnionType
   | LiteralType
+  | JsonType
   | ErrorType;
 
 export interface PrimitiveType {
@@ -146,6 +147,11 @@ export interface LiteralType {
   value: number | string | boolean;
 }
 
+/** A parsed JSON value handle. */
+export interface JsonType {
+  kind: "json";
+}
+
 /** Sentinel that suppresses cascading errors. */
 export interface ErrorType {
   kind: "error";
@@ -161,6 +167,7 @@ const SOCKET: Type = { kind: "socket" };
 const PROCESS: Type = { kind: "process" };
 const WINDOW: Type = { kind: "window" };
 const PTY: Type = { kind: "pty" };
+const JSON: Type = { kind: "json" };
 const ERROR: Type = { kind: "error" };
 
 /** Map keys and Set elements need equality, which only these provide. */
@@ -228,6 +235,8 @@ export function typeToString(type: Type): string {
       return type.types.map(typeToString).join(" | ");
     case "literal":
       return type.literalKind === "string" ? `"${String(type.value)}"` : String(type.value);
+    case "json":
+      return "Json";
     case "error":
       return "<error>";
   }
@@ -562,6 +571,7 @@ export class Checker {
           Socket: SOCKET,
           Process: PROCESS,
           Pty: PTY,
+          Json: JSON,
         };
         const simpleType = simpleTypes[node.name];
         if (simpleType) {
@@ -904,6 +914,40 @@ export class Checker {
         return { kind: "function", params: [PTY, STRING], returnType: BOOL };
       case "ptyClose":
         return { kind: "function", params: [PTY], returnType: VOID };
+      case "parseJson":
+        return { kind: "function", params: [STRING], returnType: JSON };
+      case "stringifyJson":
+        return { kind: "function", params: [JSON], returnType: STRING };
+      case "jsonKind":
+        return { kind: "function", params: [JSON], returnType: STRING };
+      case "jsonGet":
+        return { kind: "function", params: [JSON, STRING], returnType: JSON };
+      case "jsonAt":
+        return { kind: "function", params: [JSON, NUMBER], returnType: JSON };
+      case "jsonLength":
+        return { kind: "function", params: [JSON], returnType: NUMBER };
+      case "jsonString":
+        return { kind: "function", params: [JSON], returnType: STRING };
+      case "jsonNumber":
+        return { kind: "function", params: [JSON], returnType: NUMBER };
+      case "jsonBool":
+        return { kind: "function", params: [JSON], returnType: BOOL };
+      case "jsonText":
+        return { kind: "function", params: [STRING], returnType: JSON };
+      case "jsonNumberValue":
+        return { kind: "function", params: [NUMBER], returnType: JSON };
+      case "jsonBoolValue":
+        return { kind: "function", params: [BOOL], returnType: JSON };
+      case "jsonNullValue":
+        return { kind: "function", params: [], returnType: JSON };
+      case "jsonArrayValue":
+        return { kind: "function", params: [], returnType: JSON };
+      case "jsonObjectValue":
+        return { kind: "function", params: [], returnType: JSON };
+      case "jsonAppend":
+        return { kind: "function", params: [JSON, JSON], returnType: VOID };
+      case "jsonInsert":
+        return { kind: "function", params: [JSON, STRING, JSON], returnType: VOID };
       default:
         return null;
     }
