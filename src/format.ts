@@ -142,6 +142,11 @@ export class Formatter {
           `import { ${statement.names.join(", ")} } from ${stringLiteral(statement.source)};`,
         );
         return;
+      case "typeAlias":
+        this.line(
+          `type ${statement.name}${this.typeParams(statement.typeParams)} = ${this.type(statement.value)};`,
+        );
+        return;
       case "return":
         this.line(statement.value ? `return ${this.expression(statement.value, 0)};` : "return;");
         return;
@@ -288,6 +293,10 @@ export class Formatter {
 
   private type(node: TypeNode): string {
     if (node.kind === "reference") return `&${this.type(node.to)}`;
+    if (node.kind === "union") return node.types.map((member) => this.type(member)).join(" | ");
+    if (node.kind === "literalType") {
+      return node.literalKind === "string" ? stringLiteral(String(node.value)) : String(node.value);
+    }
     const args =
       node.args && node.args.length > 0
         ? `<${node.args.map((arg) => this.type(arg)).join(", ")}>`

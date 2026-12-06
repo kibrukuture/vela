@@ -16,6 +16,7 @@ export type Statement =
   | InterfaceDeclaration
   | EnumDeclaration
   | ImportDeclaration
+  | TypeAliasDeclaration
   | ReturnStatement
   | IfStatement
   | WhileStatement
@@ -85,6 +86,14 @@ export interface ImportDeclaration extends BaseNode {
   kind: "import";
   names: string[];
   source: string;
+}
+
+/** `type Name<T> = A | B;` */
+export interface TypeAliasDeclaration extends BaseNode {
+  kind: "typeAlias";
+  name: string;
+  typeParams?: TypeParameter[];
+  value: TypeNode;
 }
 
 export interface ReturnStatement extends BaseNode {
@@ -231,7 +240,7 @@ export interface ErrorExpression extends BaseNode {
   kind: "error";
 }
 
-export type TypeNode = NamedType | ReferenceTypeNode;
+export type TypeNode = NamedType | ReferenceTypeNode | UnionTypeNode | LiteralTypeNode;
 
 export interface NamedType extends BaseNode {
   kind: "named";
@@ -243,4 +252,17 @@ export interface NamedType extends BaseNode {
 export interface ReferenceTypeNode extends BaseNode {
   kind: "reference";
   to: TypeNode;
+}
+
+/** `A | B` */
+export interface UnionTypeNode extends BaseNode {
+  kind: "union";
+  types: TypeNode[];
+}
+
+/** `"read"`, `42` or `true` used as a type. */
+export interface LiteralTypeNode extends BaseNode {
+  kind: "literalType";
+  literalKind: "number" | "string" | "bool";
+  value: number | string | boolean;
 }

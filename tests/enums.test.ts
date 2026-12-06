@@ -46,7 +46,7 @@ describe("enum syntax", () => {
   });
 
   test("a bad payload type is reported", () => {
-    const result = parse("enum E { A(1) }");
+    const result = parse("enum E { A(+) }");
     expect(result.diagnostics.length).toBeGreaterThan(0);
     expect(result.diagnostics[0]?.message).toBe("expected a type");
   });

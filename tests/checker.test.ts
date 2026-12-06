@@ -352,7 +352,7 @@ describe("checker expressions", () => {
 
   test("match patterns must fit the value and be unique", () => {
     expect(messages('fn f(s: string): number { return match s { 0 => 1, _ => 0 }; }')).toEqual([
-      "pattern of type 'number' cannot match value of type 'string'",
+      "pattern '0' cannot match value of type 'string'",
     ]);
     expect(
       messages("fn f(n: number): number { return match n { 0 => 1, 0 => 2, _ => 3 }; }"),

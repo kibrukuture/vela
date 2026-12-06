@@ -476,6 +476,15 @@ export function cTypeOf(type: Type | undefined): string {
       return `Fn_${mangleType(type)}`;
     case "typeParam":
       return "double";
+    case "union": {
+      // The first member decides the representation; use same-shaped members.
+      const first = type.types[0];
+      return first ? cTypeOf(first) : "double";
+    }
+    case "literal":
+      if (type.literalKind === "string") return "const char *";
+      if (type.literalKind === "bool") return "bool";
+      return "double";
     case "thread":
       return "pthread_t";
     case "mutex":
@@ -1324,6 +1333,8 @@ export class CodeGenerator {
       case "enum":
         return;
       case "import":
+        return;
+      case "typeAlias":
         return;
     }
   }

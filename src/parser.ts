@@ -24,6 +24,7 @@ import type {
   Statement,
   TypeNode,
   TypeParameter,
+  TypeAliasDeclaration,
   VariantPattern,
   WhileStatement,
 } from "./ast";
@@ -59,6 +60,7 @@ const STATEMENT_STARTS: ReadonlySet<string> = new Set([
   "interface",
   "enum",
   "import",
+  "type",
   "return",
   "if",
   "else",
@@ -198,6 +200,7 @@ export class Parser {
     if (this.match("interface")) return this.parseInterface(start);
     if (this.match("enum")) return this.parseEnum(start);
     if (this.match("import")) return this.parseImport(start);
+    if (this.match("type")) return this.parseTypeAlias(start);
     if (this.match("return")) return this.parseReturn(start);
     if (this.match("if")) return this.parseIf(start);
     if (this.match("while")) return this.parseWhile(start);
@@ -395,6 +398,22 @@ export class Parser {
     };
   }
 
+  private parseTypeAlias(start: Token): TypeAliasDeclaration {
+    const name = this.expectIdentifier("type name") ?? "<error>";
+    const typeParams = this.parseTypeParameters();
+    this.expect("=", "expected '=' after type name");
+    const value = this.parseType();
+    this.expectSemicolon();
+    const declaration: TypeAliasDeclaration = {
+      kind: "typeAlias",
+      name,
+      value,
+      span: this.spanOf(start),
+    };
+    if (typeParams.length > 0) declaration.typeParams = typeParams;
+    return declaration;
+  }
+
   private parseParams(): Parameter[] {
     const params: Parameter[] = [];
     while (!this.atEnd() && !this.check(")")) {
@@ -418,13 +437,50 @@ export class Parser {
     return params;
   }
 
+  /** A type, including `A | B` unions. */
   private parseType(): TypeNode {
     const start = this.peek();
+    const first = this.parseTypeAtom();
+    const types: TypeNode[] = [first];
+    while (this.match("|")) types.push(this.parseTypeAtom());
+    if (types.length === 1) return first;
+    return { kind: "union", types, span: this.spanOf(start) };
+  }
+
+  private parseTypeAtom(): TypeNode {
+    const start = this.peek();
     if (this.match("&")) {
-      const to = this.parseType();
+      const to = this.parseTypeAtom();
       return { kind: "reference", to, span: this.spanOf(start) };
     }
     const token = this.peek();
+    if (token.kind === "number") {
+      this.advance();
+      return {
+        kind: "literalType",
+        literalKind: "number",
+        value: Number(token.lexeme),
+        span: token.span,
+      };
+    }
+    if (token.kind === "string") {
+      this.advance();
+      return {
+        kind: "literalType",
+        literalKind: "string",
+        value: token.value ?? "",
+        span: token.span,
+      };
+    }
+    if (token.lexeme === "true" || token.lexeme === "false") {
+      this.advance();
+      return {
+        kind: "literalType",
+        literalKind: "bool",
+        value: token.lexeme === "true",
+        span: token.span,
+      };
+    }
     if (token.kind === "identifier" || token.kind === "keyword") {
       this.advance();
       const args: TypeNode[] = [];

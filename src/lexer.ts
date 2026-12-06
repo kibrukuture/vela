@@ -33,6 +33,7 @@ export const KEYWORDS: ReadonlySet<string> = new Set([
   "interface",
   "enum",
   "import",
+  "type",
   "return",
   "if",
   "else",

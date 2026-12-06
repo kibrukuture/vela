@@ -123,6 +123,10 @@ export function isCopy(type: Type | undefined): boolean {
     case "set":
     case "pty":
       return false;
+    case "union":
+      return type.types.every((member) => isCopy(member));
+    case "literal":
+      return type.literalKind !== "string";
   }
 }
 
@@ -191,6 +195,8 @@ export class OwnershipChecker {
       case "enum":
         break;
       case "import":
+        break;
+      case "typeAlias":
         break;
       case "return":
         this.checkReturn(statement);

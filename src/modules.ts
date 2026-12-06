@@ -26,7 +26,8 @@ export function exportedNames(program: Program): Set<string> {
       statement.kind === "let" ||
       statement.kind === "fn" ||
       statement.kind === "interface" ||
-      statement.kind === "enum"
+      statement.kind === "enum" ||
+      statement.kind === "typeAlias"
     ) {
       names.add(statement.name);
     }

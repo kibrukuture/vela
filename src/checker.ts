@@ -31,6 +31,8 @@ export type Type =
   | ProcessType
   | WindowType
   | PtyType
+  | UnionType
+  | LiteralType
   | ErrorType;
 
 export interface PrimitiveType {
@@ -131,6 +133,19 @@ export interface PtyType {
   kind: "pty";
 }
 
+/** `A | B`: one of several types. */
+export interface UnionType {
+  kind: "union";
+  types: Type[];
+}
+
+/** `"read"`, `42` or `true` as a type. */
+export interface LiteralType {
+  kind: "literal";
+  literalKind: "number" | "string" | "bool";
+  value: number | string | boolean;
+}
+
 /** Sentinel that suppresses cascading errors. */
 export interface ErrorType {
   kind: "error";
@@ -157,6 +172,13 @@ function comparableKey(type: Type): boolean {
     type.kind === "typeParam" ||
     type.kind === "error"
   );
+}
+
+/** The primitive a literal type belongs to. */
+function primitiveFor(kind: "number" | "string" | "bool"): Type {
+  if (kind === "number") return NUMBER;
+  if (kind === "string") return STRING;
+  return BOOL;
 }
 
 export function typeToString(type: Type): string {
@@ -202,6 +224,10 @@ export function typeToString(type: Type): string {
       return "Window";
     case "pty":
       return "Pty";
+    case "union":
+      return type.types.map(typeToString).join(" | ");
+    case "literal":
+      return type.literalKind === "string" ? `"${String(type.value)}"` : String(type.value);
     case "error":
       return "<error>";
   }
@@ -234,6 +260,10 @@ export function substitute(type: Type, mapping: ReadonlyMap<string, Type>): Type
     }
     case "reference":
       return { kind: "reference", to: substitute(type.to, mapping) };
+    case "union":
+      return { kind: "union", types: type.types.map((member) => substitute(member, mapping)) };
+    case "literal":
+      return type;
     case "arc":
       return { kind: "arc", inner: substitute(type.inner, mapping) };
     case "channel":
@@ -340,11 +370,19 @@ interface EnumInfo {
   variants: Map<string, VariantInfo>;
 }
 
+/** Declared type alias, expanded on use. */
+interface AliasInfo {
+  typeParams: TypeParameter[];
+  value: TypeNode;
+}
+
 /** Resolves names and checks the types of a parsed Vela program. */
 export class Checker {
   private readonly diagnostics: Diagnostic[] = [];
   private readonly interfaces = new Map<string, InterfaceInfo>();
   private readonly enums = new Map<string, EnumInfo>();
+  private readonly aliases = new Map<string, AliasInfo>();
+  private readonly aliasStack = new Set<string>();
   private readonly variants = new Map<string, VariantInfo>();
   private readonly functions: FunctionContext[] = [];
   /** Type parameters visible in the declaration being checked. */
@@ -389,6 +427,24 @@ export class Checker {
   }
 
   private resolveType(node: TypeNode): Type {
+    if (node.kind === "union") {
+      const members: Type[] = [];
+      for (const member of node.types) {
+        const resolved = this.resolveType(member);
+        if (resolved.kind === "union") members.push(...resolved.types);
+        else members.push(resolved);
+      }
+      const unique: Type[] = [];
+      for (const member of members) {
+        if (!unique.some((existing) => typeToString(existing) === typeToString(member))) {
+          unique.push(member);
+        }
+      }
+      return { kind: "union", types: unique };
+    }
+    if (node.kind === "literalType") {
+      return { kind: "literal", literalKind: node.literalKind, value: node.value };
+    }
     if (node.kind === "reference") {
       return { kind: "reference", to: this.resolveType(node.to) };
     }
@@ -408,6 +464,29 @@ export class Checker {
             this.error(`type parameter '${node.name}' cannot take type arguments`, node.span);
           }
           return param;
+        }
+        const alias = this.aliases.get(node.name);
+        if (alias) {
+          if (this.aliasStack.has(node.name)) {
+            this.error(`recursive type alias '${node.name}'`, node.span);
+            return ERROR;
+          }
+          const args = (node.args ?? []).map((arg) => this.resolveType(arg));
+          if (args.length !== alias.typeParams.length) {
+            this.error(
+              `type alias '${node.name}' expects ${alias.typeParams.length} type argument(s), got ${args.length}`,
+              node.span,
+            );
+          }
+          this.aliasStack.add(node.name);
+          const saved = this.typeParams;
+          const next = new Map(saved);
+          alias.typeParams.forEach((paramNode, i) => next.set(paramNode.name, args[i] ?? ERROR));
+          this.typeParams = next;
+          const resolved = this.resolveType(alias.value);
+          this.typeParams = saved;
+          this.aliasStack.delete(node.name);
+          return resolved;
         }
         if (node.name === "Channel" || node.name === "Arc" || node.name === "Vec") {
           const args = (node.args ?? []).map((arg) => this.resolveType(arg));
@@ -493,8 +572,62 @@ export class Checker {
     }
   }
 
+  /** The literal value of a literal expression, when it is one. */
+  private literalOf(
+    expression: Expression,
+  ): { literalKind: "number" | "string" | "bool"; value: number | string | boolean } | null {
+    if (expression.kind === "number") return { literalKind: "number", value: expression.value };
+    if (expression.kind === "string") return { literalKind: "string", value: expression.value };
+    if (expression.kind === "boolean") return { literalKind: "bool", value: expression.value };
+    return null;
+  }
+
+  /** Whether a pattern of this type can match the value type. */
+  private canMatch(value: Type, pattern: Type): boolean {
+    if (value.kind === "union") {
+      return value.types.some((member) => this.canMatch(member, pattern));
+    }
+    if (pattern.kind === "literal" && value.kind === "literal") {
+      return pattern.literalKind === value.literalKind && pattern.value === value.value;
+    }
+    return this.isAssignable(value, pattern) || this.isAssignable(pattern, value);
+  }
+
+  private unionMemberCovered(member: Type, seen: Set<string>, variants: Set<string>): boolean {
+    if (member.kind === "literal") {
+      return seen.has(`${member.literalKind}:${String(member.value)}`);
+    }
+    if (member.kind === "bool") {
+      return seen.has("bool:true") && seen.has("bool:false");
+    }
+    if (member.kind === "enum") {
+      const info = this.enums.get(member.name);
+      if (!info) return false;
+      return [...info.variants.keys()].every((name) => variants.has(name));
+    }
+    return false;
+  }
+
   private isAssignable(target: Type, source: Type): boolean {
     if (target.kind === "error" || source.kind === "error") return true;
+    if (target.kind === "union") {
+      if (source.kind === "union") {
+        return source.types.every((member) => this.isAssignable(target, member));
+      }
+      return target.types.some((member) => this.isAssignable(member, source));
+    }
+    if (source.kind === "union") {
+      return source.types.every((member) => this.isAssignable(target, member));
+    }
+    if (target.kind === "literal" && source.kind === "literal") {
+      return target.literalKind === source.literalKind && target.value === source.value;
+    }
+    if (target.kind === "literal") {
+      return false;
+    }
+    if (source.kind === "literal") {
+      return this.isAssignable(target, primitiveFor(source.literalKind));
+    }
     if (target.kind !== source.kind) return false;
     if (target.kind === "interface" && source.kind === "interface") {
       if (target.name !== source.name || target.args.length !== source.args.length) return false;
@@ -688,6 +821,21 @@ export class Checker {
   /** Narrows a unit variant's open type using the expected type of its context. */
   private refine(expression: Expression, actual: Type, expected: Type | undefined): Type {
     if (!expected) return actual;
+    if (expected.kind === "union") {
+      const literal = this.literalOf(expression);
+      if (literal) {
+        for (const member of expected.types) {
+          if (
+            member.kind === "literal" &&
+            member.literalKind === literal.literalKind &&
+            member.value === literal.value
+          ) {
+            this.types.set(expression, member);
+            return member;
+          }
+        }
+      }
+    }
     if (actual.kind === "channel" && expected.kind === "channel") {
       this.types.set(expression, expected);
       return expected;
@@ -722,7 +870,11 @@ export class Checker {
   private registerDeclarations(statements: Statement[]): void {
     for (const statement of statements) {
       if (statement.kind === "interface") {
-        if (this.interfaces.has(statement.name) || this.enums.has(statement.name)) {
+        if (
+          this.interfaces.has(statement.name) ||
+          this.enums.has(statement.name) ||
+          this.aliases.has(statement.name)
+        ) {
           this.error(`'${statement.name}' is already declared in this scope`, statement.span);
           continue;
         }
@@ -731,13 +883,30 @@ export class Checker {
           fields: new Map(),
         });
       } else if (statement.kind === "enum") {
-        if (this.enums.has(statement.name) || this.interfaces.has(statement.name)) {
+        if (
+          this.enums.has(statement.name) ||
+          this.interfaces.has(statement.name) ||
+          this.aliases.has(statement.name)
+        ) {
           this.error(`'${statement.name}' is already declared in this scope`, statement.span);
           continue;
         }
         this.enums.set(statement.name, {
           typeParams: statement.typeParams ?? [],
           variants: new Map(),
+        });
+      } else if (statement.kind === "typeAlias") {
+        if (
+          this.aliases.has(statement.name) ||
+          this.interfaces.has(statement.name) ||
+          this.enums.has(statement.name)
+        ) {
+          this.error(`'${statement.name}' is already declared in this scope`, statement.span);
+          continue;
+        }
+        this.aliases.set(statement.name, {
+          typeParams: statement.typeParams ?? [],
+          value: statement.value,
         });
       }
     }
@@ -840,6 +1009,8 @@ export class Checker {
         return; // collected up front
       case "import":
         return; // resolved by the module linker
+      case "typeAlias":
+        return; // expanded on use
       case "return":
         this.checkReturn(statement, scope);
         return;
@@ -1510,18 +1681,14 @@ export class Checker {
           if (arm.pattern.kind === "wildcard") {
             wildcard = true;
           } else if (arm.pattern.kind === "literal") {
-            const patternType =
-              arm.pattern.type === "number"
-                ? NUMBER
-                : arm.pattern.type === "string"
-                  ? STRING
-                  : BOOL;
-            if (
-              !this.isAssignable(valueType, patternType) &&
-              !this.isAssignable(patternType, valueType)
-            ) {
+            const patternType: Type = {
+              kind: "literal",
+              literalKind: arm.pattern.type,
+              value: arm.pattern.value,
+            };
+            if (!this.canMatch(valueType, patternType)) {
               this.error(
-                `pattern of type '${typeToString(patternType)}' cannot match value of type '${typeToString(valueType)}'`,
+                `pattern '${String(arm.pattern.value)}' cannot match value of type '${typeToString(valueType)}'`,
                 arm.pattern.span,
               );
             }
@@ -1530,6 +1697,15 @@ export class Checker {
               this.error(`duplicate pattern '${String(arm.pattern.value)}'`, arm.pattern.span);
             }
             seen.add(key);
+            // Narrow the matched variable inside the arm.
+            if (expression.value.kind === "identifier") {
+              armScope.declare({
+                name: expression.value.name,
+                type: patternType,
+                mutable: false,
+                span: expression.value.span,
+              });
+            }
           } else {
             const name = arm.pattern.name;
             const info = valueType.kind === "enum" ? this.enums.get(valueType.name) : undefined;
@@ -1603,6 +1779,11 @@ export class Checker {
           exhaustive =
             info !== undefined &&
             [...info.variants.keys()].every((name) => matchedVariants.has(name));
+        }
+        if (!exhaustive && valueType.kind === "union") {
+          exhaustive = valueType.types.every((member) =>
+            this.unionMemberCovered(member, seen, matchedVariants),
+          );
         }
         if (!exhaustive) {
           this.error("match is not exhaustive: add a wildcard arm", expression.span);
