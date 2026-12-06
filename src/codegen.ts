@@ -696,7 +696,7 @@ const UI_PRELUDE: string[] = [
   "  VelaWindow *w = malloc(sizeof *w);",
   "  w->width = (int)width;",
   "  w->height = (int)height;",
-  "  w->window = SDL_CreateWindow(title, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, w->width, w->height, SDL_WINDOW_SHOWN);",
+  "  w->window = SDL_CreateWindow(title, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, w->width, w->height, SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);",
   "  if (!w->window) return NULL;",
   "  w->renderer = SDL_CreateRenderer(w->window, -1, SDL_RENDERER_SOFTWARE);",
   "  if (!w->renderer) w->renderer = SDL_CreateSoftwareRenderer(SDL_GetWindowSurface(w->window));",
