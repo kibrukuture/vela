@@ -879,6 +879,13 @@ export class Checker {
         return { kind: "function", params: [STRING], returnType: BOOL };
       case "readLine":
         return { kind: "function", params: [], returnType: STRING };
+      case "readAll":
+        return { kind: "function", params: [], returnType: STRING };
+      case "write":
+      case "ewrite":
+        return { kind: "function", params: [STRING], returnType: VOID };
+      case "flush":
+        return { kind: "function", params: [], returnType: VOID };
       case "eprint":
         return { kind: "function", params: [STRING], returnType: VOID };
       case "exit":

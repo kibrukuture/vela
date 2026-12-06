@@ -352,6 +352,10 @@ describe("C codegen", () => {
     const source = `
       let line = readLine();
       print(line);
+      write("tail");
+      flush();
+      print(readAll());
+      ewrite("warn: ");
       eprint("oops");
     `;
     const parsed = parse(source);
@@ -366,9 +370,12 @@ describe("C codegen", () => {
       const binPath = join(dir, "main");
       writeFileSync(cPath, generated.code);
       execFileSync("clang", ["-O2", "-o", binPath, cPath, "-lm"], { stdio: "pipe" });
-      const result = spawnSync(binPath, [], { encoding: "utf8", input: "from stdin\n" });
-      expect(result.stdout).toBe("from stdin\n");
-      expect(result.stderr).toBe("oops\n");
+      const result = spawnSync(binPath, [], {
+        encoding: "utf8",
+        input: "from stdin\nrest here",
+      });
+      expect(result.stdout).toBe("from stdin\ntailrest here\n");
+      expect(result.stderr).toBe("warn: oops\n");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

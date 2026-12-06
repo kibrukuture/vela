@@ -247,6 +247,7 @@ expose explicit `clone`/`drop` where applicable.
 | --- | --- |
 | `print(value)`, `eprint(text)` | print to stdout / stderr |
 | `readLine()` | `string` from stdin |
+| `readAll()`, `write(text)`, `ewrite(text)`, `flush()` | stdin to EOF, stdout/stderr without a newline, flush |
 | `readFile(path)`, `writeFile(path, text)`, `exists(path)` | file I/O |
 | `argCount()`, `args(i)` | process arguments |
 | `exit(code)` | terminate |

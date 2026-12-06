@@ -109,6 +109,20 @@ const PRELUDE: string[] = [
   '  while (len > 0 && (buffer[len - 1] == \'\\n\' || buffer[len - 1] == \'\\r\')) buffer[--len] = 0;',
   "  return buffer;",
   "}",
+  "static const char *vela_read_all(void) {",
+  "  size_t capacity = 4096, length = 0;",
+  "  char *buffer = malloc(capacity);",
+  "  size_t read = 0;",
+  "  while ((read = fread(buffer + length, 1, capacity - length - 1, stdin)) > 0) {",
+  "    length += read;",
+  "    if (length + 1 >= capacity) { capacity *= 2; buffer = realloc(buffer, capacity); }",
+  "  }",
+  "  buffer[length] = 0;",
+  "  return buffer;",
+  "}",
+  "static void vela_write(const char *text) { fputs(text, stdout); }",
+  "static void vela_write_err(const char *text) { fputs(text, stderr); }",
+  "static void vela_flush(void) { fflush(stdout); fflush(stderr); }",
   "static int vela_argc;",
   "static char **vela_argv;",
   "static int vela_arg_count(void) { return vela_argc; }",
@@ -2232,6 +2246,14 @@ export class CodeGenerator {
           return `vela_is_dir(${args[0] ?? '""'})`;
         case "readLine":
           return "vela_read_line()";
+        case "readAll":
+          return "vela_read_all()";
+        case "write":
+          return `vela_write(${args[0] ?? '""'})`;
+        case "ewrite":
+          return `vela_write_err(${args[0] ?? '""'})`;
+        case "flush":
+          return "vela_flush()";
         case "eprint":
           return `vela_eprint(${args[0] ?? '""'})`;
         case "exit":
