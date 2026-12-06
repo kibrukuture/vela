@@ -119,6 +119,8 @@ export function isCopy(type: Type | undefined): boolean {
     case "arc":
     case "channel":
     case "vec":
+    case "map":
+    case "set":
     case "pty":
       return false;
   }

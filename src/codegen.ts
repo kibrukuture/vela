@@ -494,6 +494,10 @@ export function cTypeOf(type: Type | undefined): string {
       return `C_${mangleType(type)}`;
     case "vec":
       return `V_${mangleType(type)}`;
+    case "map":
+      return `M_${mangleType(type)}`;
+    case "set":
+      return `Se_${mangleType(type)}`;
     case "error":
       return "double";
   }
@@ -572,6 +576,10 @@ export class CodeGenerator {
   private readonly channelInstances = new Map<string, Type>();
   /** Monomorphized Vec<T> instantiations. */
   private readonly vecInstances = new Map<string, Type>();
+  /** Monomorphized Map<K, V> instantiations. */
+  private readonly mapInstances = new Map<string, Type>();
+  /** Monomorphized Set<T> instantiations. */
+  private readonly setInstances = new Map<string, Type>();
   /** Function types used as values (closures). */
   private readonly functionTypeInstances = new Map<string, FunctionType>();
   /** Lifted closure functions. */
@@ -652,7 +660,9 @@ export class CodeGenerator {
     if (
       this.arcInstances.size === 0 &&
       this.channelInstances.size === 0 &&
-      this.vecInstances.size === 0
+      this.vecInstances.size === 0 &&
+      this.mapInstances.size === 0 &&
+      this.setInstances.size === 0
     ) {
       return;
     }
@@ -669,6 +679,20 @@ export class CodeGenerator {
       const name = `V_${mangleType(type)}`;
       writer.line(`typedef struct ${name} *${name};`);
     }
+    for (const type of this.mapInstances.values()) {
+      const name = `M_${mangleType(type)}`;
+      writer.line(`typedef struct ${name} *${name};`);
+    }
+    for (const type of this.setInstances.values()) {
+      const name = `Se_${mangleType(type)}`;
+      writer.line(`typedef struct ${name} *${name};`);
+    }
+  }
+
+  /** C comparison for a collection key. */
+  private keyEquals(type: Type, left: string, right: string): string {
+    if (type.kind === "string") return `strcmp(${left}, ${right}) == 0`;
+    return `${left} == ${right}`;
   }
 
   /** Definitions of the heap handles, after the structs they may contain. */
@@ -751,6 +775,64 @@ export class CodeGenerator {
         );
       }
     }
+    if (this.mapInstances.size > 0) {
+      writer.line("");
+      for (const type of this.mapInstances.values()) {
+        if (type.kind !== "map") continue;
+        const suffix = mangleType(type);
+        const name = `M_${suffix}`;
+        const key = cTypeOf(type.key);
+        const value = cTypeOf(type.value);
+        const equals = this.keyEquals(type.key, "m->keys[i]", "key");
+        writer.line(`struct ${name} { ${key} *keys; ${value} *values; long length; long capacity; };`);
+        writer.line(
+          `static ${name} v_map_new_${suffix}(void) { ${name} m = malloc(sizeof *m); m->keys = NULL; m->values = NULL; m->length = 0; m->capacity = 0; return m; }`,
+        );
+        writer.line(
+          `static long v_map_find_${suffix}(${name} m, ${key} key) { for (long i = 0; i < m->length; i++) { if (${equals}) return i; } return -1; }`,
+        );
+        writer.line(
+          `static void v_map_insert_${suffix}(${name} m, ${key} key, ${value} value) { long index = v_map_find_${suffix}(m, key); if (index >= 0) { m->values[index] = value; return; } if (m->length == m->capacity) { m->capacity = m->capacity == 0 ? 4 : m->capacity * 2; m->keys = realloc(m->keys, sizeof(${key}) * (size_t)m->capacity); m->values = realloc(m->values, sizeof(${value}) * (size_t)m->capacity); } m->keys[m->length] = key; m->values[m->length] = value; m->length++; }`,
+        );
+        writer.line(
+          `static ${value} v_map_get_${suffix}(${name} m, ${key} key) { long index = v_map_find_${suffix}(m, key); if (index < 0) { ${value} zero = { 0 }; return zero; } return m->values[index]; }`,
+        );
+        writer.line(
+          `static bool v_map_contains_${suffix}(${name} m, ${key} key) { return v_map_find_${suffix}(m, key) >= 0; }`,
+        );
+        writer.line(
+          `static void v_map_remove_${suffix}(${name} m, ${key} key) { long index = v_map_find_${suffix}(m, key); if (index < 0) return; for (long i = index; i < m->length - 1; i++) { m->keys[i] = m->keys[i + 1]; m->values[i] = m->values[i + 1]; } m->length--; }`,
+        );
+        writer.line(`static double v_map_length_${suffix}(${name} m) { return (double)m->length; }`);
+      }
+    }
+    if (this.setInstances.size > 0) {
+      writer.line("");
+      for (const type of this.setInstances.values()) {
+        if (type.kind !== "set") continue;
+        const suffix = mangleType(type);
+        const name = `Se_${suffix}`;
+        const inner = cTypeOf(type.inner);
+        const equals = this.keyEquals(type.inner, "s->items[i]", "item");
+        writer.line(`struct ${name} { ${inner} *items; long length; long capacity; };`);
+        writer.line(
+          `static ${name} v_set_new_${suffix}(void) { ${name} s = malloc(sizeof *s); s->items = NULL; s->length = 0; s->capacity = 0; return s; }`,
+        );
+        writer.line(
+          `static long v_set_find_${suffix}(${name} s, ${inner} item) { for (long i = 0; i < s->length; i++) { if (${equals}) return i; } return -1; }`,
+        );
+        writer.line(
+          `static void v_set_insert_${suffix}(${name} s, ${inner} item) { if (v_set_find_${suffix}(s, item) >= 0) return; if (s->length == s->capacity) { s->capacity = s->capacity == 0 ? 4 : s->capacity * 2; s->items = realloc(s->items, sizeof(${inner}) * (size_t)s->capacity); } s->items[s->length++] = item; }`,
+        );
+        writer.line(
+          `static bool v_set_contains_${suffix}(${name} s, ${inner} item) { return v_set_find_${suffix}(s, item) >= 0; }`,
+        );
+        writer.line(
+          `static void v_set_remove_${suffix}(${name} s, ${inner} item) { long index = v_set_find_${suffix}(s, item); if (index < 0) return; for (long i = index; i < s->length - 1; i++) { s->items[i] = s->items[i + 1]; } s->length--; }`,
+        );
+        writer.line(`static double v_set_length_${suffix}(${name} s) { return (double)s->length; }`);
+      }
+    }
   }
 
   private cType(type: Type | undefined): string {
@@ -819,6 +901,19 @@ export class CodeGenerator {
       case "vec":
         if (!this.vecInstances.has(mangleType(type))) {
           this.vecInstances.set(mangleType(type), type);
+          this.recordConcreteType(type.inner);
+        }
+        return;
+      case "map":
+        if (!this.mapInstances.has(mangleType(type))) {
+          this.mapInstances.set(mangleType(type), type);
+          this.recordConcreteType(type.key);
+          this.recordConcreteType(type.value);
+        }
+        return;
+      case "set":
+        if (!this.setInstances.has(mangleType(type))) {
+          this.setInstances.set(mangleType(type), type);
           this.recordConcreteType(type.inner);
         }
         return;
@@ -1472,6 +1567,71 @@ export class CodeGenerator {
           return `v_vec_remove_at_${suffix}(${receiver}, ${index})`;
         }
         return `v_vec_length_${suffix}(${receiver})`;
+      }
+    }
+    if (
+      expression.callee.kind === "member" &&
+      (expression.callee.property === "insert" ||
+        expression.callee.property === "contains" ||
+        expression.callee.property === "remove" ||
+        expression.callee.property === "get" ||
+        expression.callee.property === "length")
+    ) {
+      const objectType = substitute(
+        this.types.get(expression.callee.object) ?? ERROR_TYPE,
+        this.mapping,
+      );
+      const receiver = this.expression(expression.callee.object);
+      const arg0 = expression.args[0] ? this.expression(expression.args[0]) : "0";
+      const arg1 = expression.args[1] ? this.expression(expression.args[1]) : "0";
+      if (objectType.kind === "map") {
+        const suffix = mangleType(objectType);
+        if (expression.callee.property === "insert") {
+          return `v_map_insert_${suffix}(${receiver}, ${arg0}, ${arg1})`;
+        }
+        if (expression.callee.property === "get") {
+          return `v_map_get_${suffix}(${receiver}, ${arg0})`;
+        }
+        if (expression.callee.property === "contains") {
+          return `v_map_contains_${suffix}(${receiver}, ${arg0})`;
+        }
+        if (expression.callee.property === "remove") {
+          return `v_map_remove_${suffix}(${receiver}, ${arg0})`;
+        }
+        return `v_map_length_${suffix}(${receiver})`;
+      }
+      if (objectType.kind === "set") {
+        const suffix = mangleType(objectType);
+        if (expression.callee.property === "insert") {
+          return `v_set_insert_${suffix}(${receiver}, ${arg0})`;
+        }
+        if (expression.callee.property === "contains") {
+          return `v_set_contains_${suffix}(${receiver}, ${arg0})`;
+        }
+        if (expression.callee.property === "remove") {
+          return `v_set_remove_${suffix}(${receiver}, ${arg0})`;
+        }
+        return `v_set_length_${suffix}(${receiver})`;
+      }
+    }
+    if (expression.callee.kind === "identifier" && expression.callee.name === "map") {
+      const type = substitute(this.types.get(expression) ?? ERROR_TYPE, this.mapping);
+      if (type.kind === "map") {
+        if (type.key.kind === "error" || type.value.kind === "error") {
+          this.error("cannot infer the map types", expression.span);
+          return "0";
+        }
+        return `v_map_new_${mangleType(type)}()`;
+      }
+    }
+    if (expression.callee.kind === "identifier" && expression.callee.name === "set") {
+      const type = substitute(this.types.get(expression) ?? ERROR_TYPE, this.mapping);
+      if (type.kind === "set") {
+        if (type.inner.kind === "error") {
+          this.error("cannot infer the set element type", expression.span);
+          return "0";
+        }
+        return `v_set_new_${mangleType(type)}()`;
       }
     }
     if (expression.callee.kind === "identifier" && expression.callee.name === "mutex") {

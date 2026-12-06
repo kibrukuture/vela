@@ -241,6 +241,29 @@ describe("checker expressions", () => {
     ]);
   });
 
+  test("map and set builtins are typed", () => {
+    expect(
+      check(
+        'let m: Map<string, number> = map(); m.insert("a", 1); let v: number = m.get("a"); let has = m.contains("a"); m.remove("a"); let n = m.length(); let s: Set<number> = set(); s.insert(1); let c = s.contains(1); s.remove(1); let l = s.length();',
+      ),
+    ).toEqual([]);
+    expect(messages('let m: Map<string, number> = map(); m.insert("a", "b");')).toEqual([
+      "argument 2: expected 'number', got 'string'",
+    ]);
+    expect(messages("let m: Map<string, number> = map(); m.nope();")).toEqual([
+      "'Map' has no member 'nope'",
+    ]);
+    expect(messages('let s: Set<number> = set(); s.insert("x");')).toEqual([
+      "argument 1: expected 'number', got 'string'",
+    ]);
+    expect(messages("let m: Map<number, number, number> = map();")).toEqual([
+      "type 'Map' expects 2 type argument(s), got 3",
+    ]);
+    expect(messages("interface Point { x: number } let m: Map<Point, number> = map();")).toEqual([
+      "'Map' keys must be number, bool or string",
+    ]);
+  });
+
   test("vec builtins are typed", () => {
     expect(
       check(

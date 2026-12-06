@@ -27,7 +27,7 @@ print(dist2(origin));
 | `&T` | borrowed reference | `T *` |
 | `Interface` | struct of named fields | monomorphized `struct` |
 | `enum` | tagged union | tag + payload `union` |
-| `Arc<T>`, `Channel<T>`, `Mutex`, `Thread`, `Socket` | runtime handles | C structs / handles |
+| `Vec<T>`, `Map<K, V>`, `Set<T>`, `Arc<T>`, `Channel<T>`, `Mutex`, `Thread`, `Socket` | runtime collections and handles | C structs / handles |
 
 There is no implicit conversion between these types, and no `any`. Every
 binding, parameter, argument and return is checked.

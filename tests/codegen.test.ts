@@ -424,6 +424,30 @@ describe("C codegen", () => {
     expect(compileAndRun(source)).toBe("ping\n");
   });
 
+  test("map and set collections", () => {
+    const source = `
+      let scores: Map<string, number> = map();
+      scores.insert("a", 1);
+      scores.insert("b", 2);
+      scores.insert("a", 3);
+      print(scores.length());
+      print(scores.get("a"));
+      print(scores.contains("b"));
+      scores.remove("b");
+      print(scores.contains("b"));
+      print(scores.get("missing"));
+      let seen: Set<number> = set();
+      seen.insert(1);
+      seen.insert(1);
+      seen.insert(2);
+      print(seen.length());
+      print(seen.contains(2));
+      seen.remove(1);
+      print(seen.contains(1));
+    `;
+    expect(compileAndRun(source)).toBe("2\n3\ntrue\nfalse\n0\n2\ntrue\nfalse\n");
+  });
+
   test("vec collections", () => {
     const source = `
       let numbers: Vec<number> = vec();

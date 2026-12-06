@@ -25,6 +25,8 @@ export type Type =
   | ArcType
   | ChannelType
   | VecType
+  | MapType
+  | SetType
   | SocketType
   | ProcessType
   | WindowType
@@ -96,6 +98,19 @@ export interface VecType {
   inner: Type;
 }
 
+/** An associative collection from one key type to one value type. */
+export interface MapType {
+  kind: "map";
+  key: Type;
+  value: Type;
+}
+
+/** A collection of unique values. */
+export interface SetType {
+  kind: "set";
+  inner: Type;
+}
+
 /** A TCP socket file descriptor. */
 export interface SocketType {
   kind: "socket";
@@ -133,6 +148,17 @@ const WINDOW: Type = { kind: "window" };
 const PTY: Type = { kind: "pty" };
 const ERROR: Type = { kind: "error" };
 
+/** Map keys and Set elements need equality, which only these provide. */
+function comparableKey(type: Type): boolean {
+  return (
+    type.kind === "number" ||
+    type.kind === "bool" ||
+    type.kind === "string" ||
+    type.kind === "typeParam" ||
+    type.kind === "error"
+  );
+}
+
 export function typeToString(type: Type): string {
   switch (type.kind) {
     case "number":
@@ -164,6 +190,10 @@ export function typeToString(type: Type): string {
       return `Channel<${typeToString(type.inner)}>`;
     case "vec":
       return `Vec<${typeToString(type.inner)}>`;
+    case "map":
+      return `Map<${typeToString(type.key)}, ${typeToString(type.value)}>`;
+    case "set":
+      return `Set<${typeToString(type.inner)}>`;
     case "socket":
       return "Socket";
     case "process":
@@ -210,6 +240,14 @@ export function substitute(type: Type, mapping: ReadonlyMap<string, Type>): Type
       return { kind: "channel", inner: substitute(type.inner, mapping) };
     case "vec":
       return { kind: "vec", inner: substitute(type.inner, mapping) };
+    case "map":
+      return {
+        kind: "map",
+        key: substitute(type.key, mapping),
+        value: substitute(type.value, mapping),
+      };
+    case "set":
+      return { kind: "set", inner: substitute(type.inner, mapping) };
     default:
       return type;
   }
@@ -384,6 +422,26 @@ export class Checker {
           if (node.name === "Arc") return { kind: "arc", inner };
           return { kind: "vec", inner };
         }
+        if (node.name === "Map" || node.name === "Set") {
+          const args = (node.args ?? []).map((arg) => this.resolveType(arg));
+          const expected = node.name === "Map" ? 2 : 1;
+          if (args.length !== expected) {
+            this.error(
+              `type '${node.name}' expects ${expected} type argument(s), got ${args.length}`,
+              node.span,
+            );
+          }
+          if (node.name === "Map") {
+            if (!comparableKey(args[0] ?? ERROR)) {
+              this.error("'Map' keys must be number, bool or string", node.span);
+            }
+            return { kind: "map", key: args[0] ?? ERROR, value: args[1] ?? ERROR };
+          }
+          if (!comparableKey(args[0] ?? ERROR)) {
+            this.error("'Set' elements must be number, bool or string", node.span);
+          }
+          return { kind: "set", inner: args[0] ?? ERROR };
+        }
         const simpleTypes: Record<string, Type> = {
           Mutex: MUTEX,
           Thread: THREAD,
@@ -466,6 +524,15 @@ export class Checker {
       return this.isAssignable(target.inner, source.inner);
     }
     if (target.kind === "vec" && source.kind === "vec") {
+      return this.isAssignable(target.inner, source.inner);
+    }
+    if (target.kind === "map" && source.kind === "map") {
+      return (
+        this.isAssignable(target.key, source.key) &&
+        this.isAssignable(target.value, source.value)
+      );
+    }
+    if (target.kind === "set" && source.kind === "set") {
       return this.isAssignable(target.inner, source.inner);
     }
     return true;
@@ -626,6 +693,14 @@ export class Checker {
       return expected;
     }
     if (actual.kind === "vec" && expected.kind === "vec") {
+      this.types.set(expression, expected);
+      return expected;
+    }
+    if (actual.kind === "map" && expected.kind === "map") {
+      this.types.set(expression, expected);
+      return expected;
+    }
+    if (actual.kind === "set" && expected.kind === "set") {
       this.types.set(expression, expected);
       return expected;
     }
@@ -1062,6 +1137,29 @@ export class Checker {
           for (const arg of expression.args) this.checkExpression(arg, scope);
           return { kind: "vec", inner: ERROR };
         }
+        // `map()` and `set()` construct collections refined from context.
+        if (
+          expression.callee.kind === "identifier" &&
+          expression.callee.name === "map" &&
+          scope.lookup("map") === undefined
+        ) {
+          if (expression.args.length !== 0) {
+            this.error(`map expects 0 arguments, got ${expression.args.length}`, expression.span);
+          }
+          for (const arg of expression.args) this.checkExpression(arg, scope);
+          return { kind: "map", key: ERROR, value: ERROR };
+        }
+        if (
+          expression.callee.kind === "identifier" &&
+          expression.callee.name === "set" &&
+          scope.lookup("set") === undefined
+        ) {
+          if (expression.args.length !== 0) {
+            this.error(`set expects 0 arguments, got ${expression.args.length}`, expression.span);
+          }
+          for (const arg of expression.args) this.checkExpression(arg, scope);
+          return { kind: "set", inner: ERROR };
+        }
         if (expression.callee.kind === "identifier") {
           const builtin = this.ioBuiltin(expression.callee.name, scope);
           if (builtin) {
@@ -1236,6 +1334,41 @@ export class Checker {
             return { kind: "function", params: [NUMBER], returnType: VOID };
           }
           this.error(`'Vec' has no member '${expression.property}'`, expression.span);
+          return ERROR;
+        }
+        if (object.kind === "map") {
+          if (expression.property == "insert") {
+            return { kind: "function", params: [object.key, object.value], returnType: VOID };
+          }
+          if (expression.property == "get") {
+            return { kind: "function", params: [object.key], returnType: object.value };
+          }
+          if (expression.property == "contains") {
+            return { kind: "function", params: [object.key], returnType: BOOL };
+          }
+          if (expression.property == "remove") {
+            return { kind: "function", params: [object.key], returnType: VOID };
+          }
+          if (expression.property == "length") {
+            return { kind: "function", params: [], returnType: NUMBER };
+          }
+          this.error(`'Map' has no member '${expression.property}'`, expression.span);
+          return ERROR;
+        }
+        if (object.kind == "set") {
+          if (expression.property == "insert") {
+            return { kind: "function", params: [object.inner], returnType: VOID };
+          }
+          if (expression.property == "contains") {
+            return { kind: "function", params: [object.inner], returnType: BOOL };
+          }
+          if (expression.property == "remove") {
+            return { kind: "function", params: [object.inner], returnType: VOID };
+          }
+          if (expression.property == "length") {
+            return { kind: "function", params: [], returnType: NUMBER };
+          }
+          this.error(`'Set' has no member '${expression.property}'`, expression.span);
           return ERROR;
         }
         if (object.kind !== "interface") {
