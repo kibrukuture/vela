@@ -32,6 +32,21 @@ print(dist2(origin));
 There is no implicit conversion between these types, and no `any`. Every
 binding, parameter, argument and return is checked.
 
+Type aliases, literal types and unions are also supported:
+
+```vela
+type Mode = "read" | "write";
+type Numbers = Vec<number>;
+
+fn describe(mode: Mode): number {
+  return match mode { "read" => 1, "write" => 2 };
+}
+```
+
+`match` narrows a union inside each arm and must be exhaustive (or end with
+`_`). Union members should share one C representation (for example all string
+literals); mixed unions are not supported by the backend yet.
+
 ## Bindings and functions
 
 ```vela
