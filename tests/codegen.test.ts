@@ -5,6 +5,7 @@ import { tmpdir as systemTmpdir } from "node:os";
 import { join } from "node:path";
 import { Checker } from "../src/checker";
 import { generateC } from "../src/codegen";
+import { PRELUDE_SOURCE } from "../src/prelude";
 import { parse } from "../src/parser";
 
 /** Compiles a Vela program with clang -O2 and returns its stdout. */
@@ -422,6 +423,26 @@ describe("C codegen", () => {
       close(server);
     `;
     expect(compileAndRun(source)).toBe("ping\n");
+  });
+
+  test("path and time helpers", () => {
+    const source = `
+      ${PRELUDE_SOURCE}
+      print(pathJoin("/tmp", "file.txt"));
+      print(pathJoin("/tmp/", "file.txt"));
+      print(pathJoin("", "file.txt"));
+      print(pathDirname("/tmp/vela/main.vela"));
+      print(pathDirname("/main.vela"));
+      print(pathBasename("/tmp/vela/main.vela"));
+      print(pathExtname("/tmp/vela/main.vela"));
+      print(pathExtname("/tmp/vela/archive.tar.gz"));
+      print(pathExtname("/tmp/vela/.bashrc"));
+      print(lastIndexOf("a/b/c", "/"));
+      print(formatElapsed(3723000));
+    `;
+    expect(compileAndRun(source)).toBe(
+      "/tmp/file.txt\n/tmp/file.txt\nfile.txt\n/tmp/vela\n/\nmain.vela\n.vela\n.gz\n\n3\n01:02:03\n",
+    );
   });
 
   test("math helpers", () => {
