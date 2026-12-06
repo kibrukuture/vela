@@ -236,6 +236,15 @@ const PRELUDE: string[] = [
   "}",
   "static double vela_parse_int(const char *value) { return (double)strtol(value, NULL, 10); }",
   "static double vela_parse_float(const char *value) { return strtod(value, NULL); }",
+  "static double vela_math_abs(double value) { return fabs(value); }",
+  "static double vela_math_min(double a, double b) { return a < b ? a : b; }",
+  "static double vela_math_max(double a, double b) { return a > b ? a : b; }",
+  "static double vela_math_floor(double value) { return floor(value); }",
+  "static double vela_math_ceil(double value) { return ceil(value); }",
+  "static double vela_math_round(double value) { return round(value); }",
+  "static double vela_math_sqrt(double value) { return sqrt(value); }",
+  "static double vela_math_pow(double base, double exponent) { return pow(base, exponent); }",
+  "static double vela_math_random(void) { return (double)rand() / (double)RAND_MAX; }",
   "static double vela_parse_number(const char *value) { return strtod(value, NULL); }",
   'static const char *vela_getenv(const char *name) { const char *value = getenv(name); return value ? value : ""; }',
   "static const char *vela_concat(const char *a, const char *b) {",
@@ -2195,6 +2204,24 @@ export class CodeGenerator {
           return `vela_json_append(${args[0] ?? "0"}, ${args[1] ?? "0"})`;
         case "jsonInsert":
           return `vela_json_insert(${args[0] ?? "0"}, ${args[1] ?? '""'}, ${args[2] ?? "0"})`;
+        case "abs":
+          return `vela_math_abs(${args[0] ?? "0"})`;
+        case "min":
+          return `vela_math_min(${args[0] ?? "0"}, ${args[1] ?? "0"})`;
+        case "max":
+          return `vela_math_max(${args[0] ?? "0"}, ${args[1] ?? "0"})`;
+        case "floor":
+          return `vela_math_floor(${args[0] ?? "0"})`;
+        case "ceil":
+          return `vela_math_ceil(${args[0] ?? "0"})`;
+        case "round":
+          return `vela_math_round(${args[0] ?? "0"})`;
+        case "sqrt":
+          return `vela_math_sqrt(${args[0] ?? "0"})`;
+        case "pow":
+          return `vela_math_pow(${args[0] ?? "0"}, ${args[1] ?? "0"})`;
+        case "random":
+          return "vela_math_random()";
       }
     }
     // Calls through a function value (for example a closure).

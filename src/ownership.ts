@@ -108,6 +108,15 @@ const BORROWING_BUILTINS: ReadonlySet<string> = new Set([
   "jsonObjectValue",
   "jsonAppend",
   "jsonInsert",
+  "abs",
+  "min",
+  "max",
+  "floor",
+  "ceil",
+  "round",
+  "sqrt",
+  "pow",
+  "random",
 ]);
 
 /**

@@ -424,6 +424,22 @@ describe("C codegen", () => {
     expect(compileAndRun(source)).toBe("ping\n");
   });
 
+  test("math helpers", () => {
+    const source = `
+      print(abs(-3));
+      print(min(2, 5));
+      print(max(2, 5));
+      print(floor(3.7));
+      print(ceil(3.2));
+      print(round(2.5));
+      print(sqrt(16));
+      print(pow(2, 10));
+      let r = random();
+      print(r >= 0 && r <= 1);
+    `;
+    expect(compileAndRun(source)).toBe("3\n2\n5\n3\n4\n3\n4\n1024\ntrue\n");
+  });
+
   test("json parse and stringify", () => {
     const source = `
       let value = parseJson("{\\"name\\":\\"vela\\",\\"count\\":42,\\"ok\\":true,\\"items\\":[1,2,null],\\"nested\\":{\\"deep\\":\\"yes\\"}}");

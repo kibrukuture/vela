@@ -948,6 +948,19 @@ export class Checker {
         return { kind: "function", params: [JSON, JSON], returnType: VOID };
       case "jsonInsert":
         return { kind: "function", params: [JSON, STRING, JSON], returnType: VOID };
+      case "abs":
+        return { kind: "function", params: [NUMBER], returnType: NUMBER };
+      case "min":
+      case "max":
+      case "pow":
+        return { kind: "function", params: [NUMBER, NUMBER], returnType: NUMBER };
+      case "floor":
+      case "ceil":
+      case "round":
+      case "sqrt":
+        return { kind: "function", params: [NUMBER], returnType: NUMBER };
+      case "random":
+        return { kind: "function", params: [], returnType: NUMBER };
       default:
         return null;
     }

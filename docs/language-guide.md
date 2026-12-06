@@ -223,6 +223,7 @@ expose explicit `clone`/`drop` where applicable.
 | `argCount()`, `args(i)` | process arguments |
 | `exit(code)` | terminate |
 | `now()`, `sleep(ms)` | monotonic clock, sleep |
+| `abs`, `min`, `max`, `floor`, `ceil`, `round`, `sqrt`, `pow`, `random` | math helpers |
 | `mutex()` | `Mutex` |
 | `arc(value)`, `a.clone()`, `a.get()`, `a.drop()` | reference-counted value |
 | `channel()`, `ch.send(v)`, `ch.receive()` | `Channel<T>` |

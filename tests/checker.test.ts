@@ -315,6 +315,11 @@ describe("checker expressions", () => {
         'let n = stringLength("abc"); let i = find("abc", "b"); let s = substring("abc", 1, 2); let t = trim(" a "); let v = parseNumber("1");',
       ),
     ).toEqual([]);
+    expect(
+      check(
+        "let m = abs(-1); let s = sqrt(4); let p = pow(2, 3); let r = random(); let lo = min(1, 2); let hi = max(1, 2); let f = floor(1.5); let c = ceil(1.5); let ro = round(1.5);",
+      ),
+    ).toEqual([]);
     expect(messages('writeFile("x", 1);')).toEqual(["argument 2: expected 'string', got 'number'"]);
     expect(messages("readFile();")).toEqual(["expected 1 argument(s), got 0"]);
   });
