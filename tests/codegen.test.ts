@@ -424,6 +424,28 @@ describe("C codegen", () => {
     expect(compileAndRun(source)).toBe("ping\n");
   });
 
+  test("string methods", () => {
+    const source = `
+      let text = "  Hello World  ";
+      print(text.trim());
+      print(text.trim().contains("World"));
+      print(text.trim().startsWith("Hello"));
+      print(text.trim().endsWith("World"));
+      print(text.replace("World", "Vela"));
+      print(text.slice(2, 7));
+      print(text.toUpper());
+      print(text.toLower().trim());
+      print("42".parseInt() + 1);
+      print("3.5".parseFloat() + 0.5);
+      let words: Vec<string> = "a,b,c".split(",");
+      print(words.length());
+      print(words.join("-"));
+    `;
+    expect(compileAndRun(source)).toBe(
+      "Hello World\ntrue\ntrue\ntrue\n  Hello Vela  \nHello\n  HELLO WORLD  \nhello world\n43\n4\n3\na-b-c\n",
+    );
+  });
+
   test("Option and Result combinators", () => {
     const source = `
       enum Option<T> { Some(T), None }

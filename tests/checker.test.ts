@@ -194,6 +194,18 @@ describe("checker expressions", () => {
     ]);
   });
 
+  test("string methods are typed", () => {
+    expect(
+      check(
+        'let s: string = "x"; let a = s.trim(); let b = s.contains("x"); let c = s.split(","); let d = c.join("-"); let e = s.slice(0, 1); let f = s.toUpper(); let g = s.parseInt();',
+      ),
+    ).toEqual([]);
+    expect(messages('let s = "x"; let n: number = s.trim();')).toEqual([
+      "type mismatch: expected 'number', got 'string'",
+    ]);
+    expect(messages('let s = "x"; s.nope();')).toEqual(["'string' has no member 'nope'"]);
+  });
+
   test("thread builtins are typed", () => {
     expect(check("fn worker(): void { } let h = thread.spawn(worker); thread.join(h);")).toEqual([]);
     expect(messages("thread.spawn(1);")).toEqual([

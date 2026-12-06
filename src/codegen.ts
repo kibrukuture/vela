@@ -187,6 +187,55 @@ const PRELUDE: string[] = [
   "  out[count] = 0;",
   "  return out;",
   "}",
+  "static bool vela_string_contains(const char *text, const char *needle) { return strstr(text, needle) != NULL; }",
+  "static bool vela_string_starts_with(const char *text, const char *prefix) { return strncmp(text, prefix, strlen(prefix)) == 0; }",
+  "static bool vela_string_ends_with(const char *text, const char *suffix) {",
+  "  size_t textLength = strlen(text);",
+  "  size_t suffixLength = strlen(suffix);",
+  "  if (suffixLength > textLength) return false;",
+  "  return strcmp(text + textLength - suffixLength, suffix) == 0;",
+  "}",
+  "static const char *vela_string_replace(const char *text, const char *from, const char *to) {",
+  "  size_t fromLength = strlen(from);",
+  "  if (fromLength == 0) return text;",
+  "  size_t toLength = strlen(to);",
+  "  size_t count = 0;",
+  "  const char *cursor = text;",
+  "  const char *hit;",
+  "  while ((hit = strstr(cursor, from)) != NULL) { count++; cursor = hit + fromLength; }",
+  "  size_t size = strlen(text) + count * toLength - count * fromLength;",
+  "  char *out = malloc(size + 1);",
+  "  char *write = out;",
+  "  cursor = text;",
+  "  while ((hit = strstr(cursor, from)) != NULL) {",
+  "    size_t chunk = (size_t)(hit - cursor);",
+  "    memcpy(write, cursor, chunk);",
+  "    write += chunk;",
+  "    memcpy(write, to, toLength);",
+  "    write += toLength;",
+  "    cursor = hit + fromLength;",
+  "  }",
+  "  strcpy(write, cursor);",
+  "  return out;",
+  "}",
+  "static const char *vela_uppercase(const char *value) {",
+  "  size_t length = strlen(value);",
+  "  char *out = malloc(length + 1);",
+  "  for (size_t i = 0; i < length; i++) out[i] = (char)toupper((unsigned char)value[i]);",
+  "  out[length] = 0;",
+  "  return out;",
+  "}",
+  "static const char *vela_string_slice(const char *text, double start, double end) {",
+  "  size_t length = strlen(text);",
+  "  size_t begin = start < 0 ? 0 : (size_t)start;",
+  "  if (begin > length) begin = length;",
+  "  size_t finish = end < 0 ? 0 : (size_t)end;",
+  "  if (finish > length) finish = length;",
+  "  if (finish < begin) finish = begin;",
+  "  return vela_substring(text, (double)begin, (double)(finish - begin));",
+  "}",
+  "static double vela_parse_int(const char *value) { return (double)strtol(value, NULL, 10); }",
+  "static double vela_parse_float(const char *value) { return strtod(value, NULL); }",
   "static double vela_parse_number(const char *value) { return strtod(value, NULL); }",
   'static const char *vela_getenv(const char *name) { const char *value = getenv(name); return value ? value : ""; }',
   "static const char *vela_concat(const char *a, const char *b) {",
@@ -1551,6 +1600,7 @@ export class CodeGenerator {
         expression.callee.property === "get" ||
         expression.callee.property === "set" ||
         expression.callee.property === "length" ||
+        expression.callee.property === "join" ||
         expression.callee.property === "removeAt")
     ) {
       const objectType = substitute(
@@ -1560,6 +1610,12 @@ export class CodeGenerator {
       if (objectType.kind === "vec") {
         const suffix = mangleType(objectType);
         const receiver = this.expression(expression.callee.object);
+        if (expression.callee.property === "join") {
+          const separator = this.temporary("v_sep");
+          const joined = this.temporary("v_joined");
+          const arg = expression.args[0] ? this.expression(expression.args[0]) : '""';
+          return `({ V_${suffix} v_in = ${receiver}; const char *${separator} = ${arg}; const char *${joined} = ""; for (long i = 0; i < v_in->length; i++) { if (i > 0) ${joined} = vela_concat(${joined}, ${separator}); ${joined} = vela_concat(${joined}, v_in->items[i]); } ${joined}; })`;
+        }
         if (expression.callee.property === "push") {
           const value = expression.args[0] ? this.expression(expression.args[0]) : "0";
           return `v_vec_push_${suffix}(${receiver}, ${value})`;
@@ -1682,6 +1738,10 @@ export class CodeGenerator {
         this.types.get(expression.callee.object) ?? ERROR_TYPE,
         this.mapping,
       );
+      if (objectType.kind === "string") {
+        const lowered = this.stringMethod(expression);
+        if (lowered !== null) return lowered;
+      }
       if (objectType.kind === "enum") {
         const lowered = this.enumMethod(expression, objectType);
         if (lowered !== null) return lowered;
@@ -2042,6 +2102,41 @@ export class CodeGenerator {
         this.error(`unknown ui operation '${property}'`, expression.span);
         return "0";
     }
+  }
+
+  /** Lowers string methods to the C helpers. */
+  private stringMethod(expression: Extract<Expression, { kind: "call" }>): string | null {
+    if (expression.callee.kind !== "member") return null;
+    const property = expression.callee.property;
+    const receiver = this.expression(expression.callee.object);
+    const arg0 = expression.args[0] ? this.expression(expression.args[0]) : '""';
+    const arg1 = expression.args[1] ? this.expression(expression.args[1]) : '""';
+    if (property === "trim") return `vela_trim(${receiver})`;
+    if (property === "contains") return `vela_string_contains(${receiver}, ${arg0})`;
+    if (property === "startsWith") return `vela_string_starts_with(${receiver}, ${arg0})`;
+    if (property === "endsWith") return `vela_string_ends_with(${receiver}, ${arg0})`;
+    if (property === "replace") return `vela_string_replace(${receiver}, ${arg0}, ${arg1})`;
+    if (property === "toUpper") return `vela_uppercase(${receiver})`;
+    if (property === "toLower") return `vela_lowercase(${receiver})`;
+    if (property === "parseInt") return `vela_parse_int(${receiver})`;
+    if (property === "parseFloat") return `vela_parse_float(${receiver})`;
+    if (property === "slice") {
+      const start = expression.args[0] ? this.expression(expression.args[0]) : "0";
+      const end = expression.args[1] ? this.expression(expression.args[1]) : "0";
+      return `vela_string_slice(${receiver}, ${start}, ${end})`;
+    }
+    if (property === "split") {
+      const result = substitute(this.types.get(expression) ?? ERROR_TYPE, this.mapping);
+      if (result.kind !== "vec") return null;
+      const suffix = mangleType(result);
+      const out = this.temporary("v_out");
+      const cursor = this.temporary("v_cursor");
+      const hit = this.temporary("v_hit");
+      const piece = this.temporary("v_piece");
+      const separator = this.temporary("v_sep");
+      return `({ const char *${separator} = ${arg0}; V_${suffix} ${out} = v_vec_new_${suffix}(); const char *${cursor} = ${receiver}; const char *${hit}; while ((${hit} = strstr(${cursor}, ${separator})) != NULL) { size_t v_len = (size_t)(${hit} - ${cursor}); char *${piece} = malloc(v_len + 1); memcpy(${piece}, ${cursor}, v_len); ${piece}[v_len] = 0; v_vec_push_${suffix}(${out}, ${piece}); ${cursor} = ${hit} + strlen(${separator}); } v_vec_push_${suffix}(${out}, strdup(${cursor})); ${out}; })`;
+    }
+    return null;
   }
 
   /** Lowers Option/Result combinators on their tagged-union representation. */

@@ -1602,6 +1602,9 @@ export class Checker {
           if (expression.property === "removeAt") {
             return { kind: "function", params: [NUMBER], returnType: VOID };
           }
+          if (expression.property === "join" && object.inner.kind === "string") {
+            return { kind: "function", params: [STRING], returnType: STRING };
+          }
           if (expression.property === "map") {
             return {
               kind: "function",
@@ -1694,6 +1697,32 @@ export class Checker {
             return { kind: "function", params: [], returnType: NUMBER };
           }
           this.error(`'Set' has no member '${expression.property}'`, expression.span);
+          return ERROR;
+        }
+        if (object.kind === "string") {
+          const text = STRING;
+          if (expression.property === "trim") {
+            return { kind: "function", params: [], returnType: text };
+          }
+          if (expression.property === "contains" || expression.property === "startsWith" || expression.property === "endsWith") {
+            return { kind: "function", params: [text], returnType: BOOL };
+          }
+          if (expression.property === "replace") {
+            return { kind: "function", params: [text, text], returnType: text };
+          }
+          if (expression.property === "slice") {
+            return { kind: "function", params: [NUMBER, NUMBER], returnType: text };
+          }
+          if (expression.property === "toUpper" || expression.property === "toLower") {
+            return { kind: "function", params: [], returnType: text };
+          }
+          if (expression.property === "parseInt" || expression.property === "parseFloat") {
+            return { kind: "function", params: [], returnType: NUMBER };
+          }
+          if (expression.property === "split") {
+            return { kind: "function", params: [text], returnType: { kind: "vec", inner: text } };
+          }
+          this.error(`'string' has no member '${expression.property}'`, expression.span);
           return ERROR;
         }
         if (object.kind !== "interface") {

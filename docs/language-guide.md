@@ -231,6 +231,11 @@ expose explicit `clone`/`drop` where applicable.
 
 Builtins are shadowable: declaring your own `readFile` disables the builtin.
 
+Strings have methods too: `trim`, `contains`, `startsWith`, `endsWith`,
+`replace`, `slice(start, end)`, `toUpper`, `toLower`, `parseInt`, `parseFloat`
+and `split(separator)` (which returns `Vec<string>`); `Vec<string>` has
+`join(separator)`.
+
 ## Modules and packages
 
 ```vela
