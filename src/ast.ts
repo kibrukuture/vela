@@ -58,6 +58,8 @@ export interface FunctionDeclaration extends BaseNode {
 export interface InterfaceField {
   name: string;
   typeAnnotation: TypeNode;
+  optional?: boolean;
+  readonly?: boolean;
   span: Span;
 }
 

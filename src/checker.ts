@@ -352,9 +352,15 @@ export interface CheckResult {
 }
 
 /** Declared interface: its type parameters and fields (which may use them). */
+interface FieldInfo {
+  type: Type;
+  optional: boolean;
+  readonly: boolean;
+}
+
 interface InterfaceInfo {
   typeParams: TypeParameter[];
-  fields: Map<string, Type>;
+  fields: Map<string, FieldInfo>;
 }
 
 /** Declared enum: its type parameters and payload variants. */
@@ -926,7 +932,11 @@ export class Checker {
             continue;
           }
           const resolved = this.resolveType(field.typeAnnotation);
-          info.fields.set(field.name, resolved);
+          info.fields.set(field.name, {
+            type: resolved,
+            optional: field.optional === true,
+            readonly: field.readonly === true,
+          });
           this.types.set(field, resolved);
         }
       });
@@ -1611,7 +1621,7 @@ export class Checker {
         const mapping = new Map<string, Type>(
           info.typeParams.map((param, i) => [param.name, object.args[i] ?? ERROR]),
         );
-        return substitute(field, mapping);
+        return substitute(field.type, mapping);
       }
       case "arrow":
         return this.checkArrow(expression, scope);
@@ -1637,7 +1647,7 @@ export class Checker {
             this.error(`type '${expression.typeName}' has no field '${field.name}'`, field.span);
             continue;
           }
-          this.infer(declared, actual, mapping);
+          this.infer(declared.type, actual, mapping);
         }
         const args = info.typeParams.map((param) => {
           const inferred = mapping.get(param.name);
@@ -1653,7 +1663,7 @@ export class Checker {
           const declared = info.fields.get(field.name);
           const actual = actualTypes.get(field.name);
           if (!declared || !actual) continue;
-          const expected = substitute(declared, mapping);
+          const expected = substitute(declared.type, mapping);
           const refined = this.refine(field.value, actual, expected);
           if (!this.isAssignable(expected, refined)) {
             this.error(
@@ -1662,8 +1672,8 @@ export class Checker {
             );
           }
         }
-        for (const name of info.fields.keys()) {
-          if (!seen.has(name)) {
+        for (const [name, field] of info.fields) {
+          if (!seen.has(name) && !field.optional) {
             this.error(`missing field '${name}' in '${expression.typeName}'`, expression.span);
           }
         }
@@ -1839,6 +1849,35 @@ export class Checker {
   ): Type {
     if (expression.operator === "=") {
       let value = this.checkExpression(expression.right, scope);
+      if (expression.left.kind === "member") {
+        const object = this.checkExpression(expression.left.object, scope);
+        const field =
+          object.kind === "interface"
+            ? this.interfaces.get(object.name)?.fields.get(expression.left.property)
+            : undefined;
+        if (object.kind !== "error" && !field) {
+          this.error(
+            `type '${typeToString(object)}' has no field '${expression.left.property}'`,
+            expression.left.span,
+          );
+          return value;
+        }
+        if (!field) return value;
+        if (field.readonly) {
+          this.error(
+            `cannot assign to readonly field '${expression.left.property}'`,
+            expression.left.span,
+          );
+        }
+        value = this.refine(expression.right, value, field.type);
+        if (!this.isAssignable(field.type, value)) {
+          this.error(
+            `type mismatch: expected '${typeToString(field.type)}', got '${typeToString(value)}'`,
+            expression.right.span,
+          );
+        }
+        return field.type;
+      }
       if (expression.left.kind !== "identifier") {
         this.error("left side of assignment must be a variable", expression.left.span);
         return value;

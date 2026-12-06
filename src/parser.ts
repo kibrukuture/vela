@@ -263,11 +263,27 @@ export class Parser {
     while (!this.atEnd() && !this.check("}")) {
       const before = this.index;
       const fieldStart = this.peek();
+      let readonly = false;
+      if (this.peek().lexeme === "readonly" && this.peek(1).kind === "identifier") {
+        this.advance();
+        readonly = true;
+      }
       const fieldName = this.expectIdentifier("field name");
+      let optional = false;
+      if (this.match("?")) {
+        optional = true;
+      }
       this.expect(":", "expected ':' after field name");
       const typeAnnotation = this.parseType();
       if (fieldName !== null) {
-        fields.push({ name: fieldName, typeAnnotation, span: this.spanOf(fieldStart) });
+        const field: InterfaceField = {
+          name: fieldName,
+          typeAnnotation,
+          span: this.spanOf(fieldStart),
+        };
+        if (optional) field.optional = true;
+        if (readonly) field.readonly = true;
+        fields.push(field);
       }
       if (!this.match(";") && !this.match(",") && !this.check("}")) {
         if (this.index === before) this.advance();

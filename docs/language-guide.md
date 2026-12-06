@@ -47,6 +47,20 @@ fn describe(mode: Mode): number {
 `_`). Union members should share one C representation (for example all string
 literals); mixed unions are not supported by the backend yet.
 
+Interface fields may be optional or readonly:
+
+```vela
+interface User {
+  name: string;
+  nickname?: string;
+  readonly id: number;
+}
+
+let user = User { name: "a", id: 1 }; // nickname can be omitted
+user.name = "b";                     // mutable field
+// user.id = 2;                      // error: readonly field
+```
+
 ## Bindings and functions
 
 ```vela

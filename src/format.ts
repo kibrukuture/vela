@@ -120,7 +120,9 @@ export class Formatter {
         this.line(`interface ${statement.name}${this.typeParams(statement.typeParams)} {`);
         this.depth += 1;
         for (const field of statement.fields) {
-          this.line(`${field.name}: ${this.type(field.typeAnnotation)};`);
+          const readonly = field.readonly ? "readonly " : "";
+          const optional = field.optional ? "?" : "";
+          this.line(`${readonly}${field.name}${optional}: ${this.type(field.typeAnnotation)};`);
         }
         this.depth -= 1;
         this.line("}");
