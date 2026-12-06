@@ -139,6 +139,7 @@ vela/
     cli.ts          run|build pipeline
   tests/            bun test suites
   examples/         runnable programs
+  editor/           TextMate grammar and VS Code manifest
 ```
 
 ## Limitations / next steps

@@ -1,0 +1,88 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Vela",
+  "scopeName": "source.vela",
+  "fileTypes": ["vela"],
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#declarations" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#strings" },
+    { "include": "#numbers" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.double-slash.vela", "match": "//.*$" },
+        { "name": "comment.block.vela", "begin": "/\\*", "end": "\\*/" }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "name": "meta.function.vela",
+          "match": "\\b(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.declaration.fn.vela" },
+            "2": { "name": "entity.name.function.vela" }
+          }
+        },
+        {
+          "name": "meta.interface.vela",
+          "match": "\\b(interface)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.declaration.interface.vela" },
+            "2": { "name": "entity.name.type.vela" }
+          }
+        },
+        {
+          "name": "meta.enum.vela",
+          "match": "\\b(enum)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.declaration.enum.vela" },
+            "2": { "name": "entity.name.type.vela" }
+          }
+        },
+        {
+          "name": "meta.import.vela",
+          "match": "\\b(import)\\b",
+          "captures": {
+            "1": { "name": "keyword.other.import.vela" }
+          }
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        { "name": "keyword.control.vela", "match": "\\b(if|else|while|return|match)\\b" },
+        { "name": "storage.type.vela", "match": "\\b(let|const)\\b" },
+        { "name": "constant.language.vela", "match": "\\b(true|false)\\b" }
+      ]
+    },
+    "types": {
+      "patterns": [
+        { "name": "support.type.primitive.vela", "match": "\\b(number|string|bool|void)\\b" },
+        {
+          "name": "support.type.vela",
+          "match": "\\b(Vec|Map|Set|Arc|Channel|Option|Result|Pty|Process|Socket|Thread|Mutex|Window)\\b"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.vela",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [{ "name": "constant.character.escape.vela", "match": "\\\\." }]
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        { "name": "constant.numeric.vela", "match": "\\b(0[xX][0-9a-fA-F]+|[0-9]+(\\.[0-9]+)?)\\b" }
+      ]
+    }
+  }
+}

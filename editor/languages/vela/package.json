@@ -1,0 +1,25 @@
+{
+  "name": "vela",
+  "displayName": "Vela",
+  "description": "Vela language support",
+  "version": "0.1.0",
+  "publisher": "vela",
+  "engines": { "vscode": "^1.60.0" },
+  "contributes": {
+    "languages": [
+      {
+        "id": "vela",
+        "aliases": ["Vela", "vela"],
+        "extensions": [".vela"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "vela",
+        "scopeName": "source.vela",
+        "path": "./syntaxes/vela.tmLanguage.json"
+      }
+    ]
+  }
+}
