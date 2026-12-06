@@ -182,6 +182,20 @@ fn quarter(n: number): Option<number> {
 
 For `Result`, the error type must match the function's error type exactly.
 
+### Combinators
+
+`Option<T>` has `map`, `andThen` and `unwrapOr`; `Result<T, E>` has `map`,
+`andThen`, `unwrapOr`, `isOk` and `isErr`:
+
+```vela
+let some: Option<number> = Some(2);
+print(some.map((n: number): number => n * 2).unwrapOr(0)); // 4
+
+let ok: Result<number, string> = Ok(2);
+print(ok.isOk());          // true
+print(ok.unwrapOr(0));      // 2
+```
+
 ## Ownership
 
 - `number`, `bool`, `void`, function types, references, `Thread` and `Socket`

@@ -424,6 +424,30 @@ describe("C codegen", () => {
     expect(compileAndRun(source)).toBe("ping\n");
   });
 
+  test("Option and Result combinators", () => {
+    const source = `
+      enum Option<T> { Some(T), None }
+      enum Result<T, E> { Ok(T), Err(E) }
+      let some: Option<number> = Some(2);
+      let doubled = some.map((n: number): number => n * 2);
+      print(match doubled { Some(v) => v, None => -1 });
+      let none: Option<number> = None;
+      print(match none.map((n: number): number => n * 2) { Some(v) => v, None => -1 });
+      print(some.unwrapOr(9));
+      print(none.unwrapOr(9));
+      let ok: Result<number, string> = Ok(2);
+      print(ok.isOk());
+      print(ok.isErr());
+      print(ok.unwrapOr(0));
+      let chained = ok.andThen((n: number): Result<number, string> => Ok(n + 1));
+      print(match chained { Ok(v) => v, Err(e) => -1 });
+      let err: Result<number, string> = Err("boom");
+      print(err.isErr());
+      print(err.unwrapOr(7));
+    `;
+    expect(compileAndRun(source)).toBe("4\n-1\n2\n9\ntrue\nfalse\n2\n3\ntrue\n7\n");
+  });
+
   test("vec helpers take function values", () => {
     const source = `
       let numbers: Vec<number> = vec();

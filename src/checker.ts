@@ -296,6 +296,34 @@ export function inferType(pattern: Type, actual: Type, mapping: Map<string, Type
     });
     return;
   }
+  if (pattern.kind === "enum" && actual.kind === "enum" && pattern.name === actual.name) {
+    pattern.args.forEach((arg, i) => {
+      const other = actual.args[i];
+      if (other) inferType(arg, other, mapping);
+    });
+    return;
+  }
+  if (pattern.kind === "vec" && actual.kind === "vec") {
+    inferType(pattern.inner, actual.inner, mapping);
+    return;
+  }
+  if (pattern.kind === "arc" && actual.kind === "arc") {
+    inferType(pattern.inner, actual.inner, mapping);
+    return;
+  }
+  if (pattern.kind === "channel" && actual.kind === "channel") {
+    inferType(pattern.inner, actual.inner, mapping);
+    return;
+  }
+  if (pattern.kind === "map" && actual.kind === "map") {
+    inferType(pattern.key, actual.key, mapping);
+    inferType(pattern.value, actual.value, mapping);
+    return;
+  }
+  if (pattern.kind === "set" && actual.kind === "set") {
+    inferType(pattern.inner, actual.inner, mapping);
+    return;
+  }
   if (pattern.kind === "reference" && actual.kind === "reference") {
     inferType(pattern.to, actual.to, mapping);
     return;
@@ -680,6 +708,63 @@ export class Checker {
   private requireBool(type: Type, span: Span, what: string): void {
     if (type.kind === "error" || type.kind === "bool") return;
     this.error(`expected ${what} to be 'bool', got '${typeToString(type)}'`, span);
+  }
+
+  /** Members of Option and Result, implemented by the backend. */
+  private enumMember(object: EnumType, property: string): FunctionType | null {
+    if (object.name === "Option" && object.args.length >= 1) {
+      const inner = object.args[0] ?? ERROR;
+      const u: Type = { kind: "typeParam", name: "U" };
+      const optionU: Type = { kind: "enum", name: "Option", args: [u] };
+      if (property === "map") {
+        return {
+          kind: "function",
+          typeParams: ["U"],
+          params: [{ kind: "function", params: [inner], returnType: u }],
+          returnType: optionU,
+        };
+      }
+      if (property === "andThen") {
+        return {
+          kind: "function",
+          typeParams: ["U"],
+          params: [{ kind: "function", params: [inner], returnType: optionU }],
+          returnType: optionU,
+        };
+      }
+      if (property === "unwrapOr") {
+        return { kind: "function", params: [inner], returnType: inner };
+      }
+    }
+    if (object.name === "Result" && object.args.length >= 2) {
+      const ok = object.args[0] ?? ERROR;
+      const err = object.args[1] ?? ERROR;
+      const u: Type = { kind: "typeParam", name: "U" };
+      const resultU: Type = { kind: "enum", name: "Result", args: [u, err] };
+      if (property === "map") {
+        return {
+          kind: "function",
+          typeParams: ["U"],
+          params: [{ kind: "function", params: [ok], returnType: u }],
+          returnType: resultU,
+        };
+      }
+      if (property === "andThen") {
+        return {
+          kind: "function",
+          typeParams: ["U"],
+          params: [{ kind: "function", params: [ok], returnType: resultU }],
+          returnType: resultU,
+        };
+      }
+      if (property === "unwrapOr") {
+        return { kind: "function", params: [ok], returnType: ok };
+      }
+      if (property === "isOk" || property === "isErr") {
+        return { kind: "function", params: [], returnType: BOOL };
+      }
+    }
+    return null;
   }
 
   /** Members of the builtin `ui` namespace (SDL shim). */
@@ -1190,11 +1275,14 @@ export class Checker {
             statement.span,
           );
         }
-      } else if (!this.isAssignable(context.expected, valueType)) {
-        this.error(
-          `return type mismatch: expected '${typeToString(context.expected)}', got '${typeToString(valueType)}'`,
-          statement.value.span,
-        );
+      } else {
+        valueType = this.refine(statement.value, valueType, context.expected);
+        if (!this.isAssignable(context.expected, valueType)) {
+          this.error(
+            `return type mismatch: expected '${typeToString(context.expected)}', got '${typeToString(valueType)}'`,
+            statement.value.span,
+          );
+        }
       }
       return;
     }
@@ -1609,6 +1697,8 @@ export class Checker {
           return ERROR;
         }
         if (object.kind !== "interface") {
+          const member = object.kind === "enum" ? this.enumMember(object, expression.property) : null;
+          if (member) return member;
           this.error(`type '${typeToString(object)}' has no fields`, expression.object.span);
           return ERROR;
         }
@@ -2004,11 +2094,14 @@ export class Checker {
 
     let returnType: Type = expected ?? VOID;
     if (expected) {
-      if (expression.body.kind !== "block" && !this.isAssignable(expected, bodyType)) {
-        this.error(
-          `return type mismatch: expected '${typeToString(expected)}', got '${typeToString(bodyType)}'`,
-          expression.body.span,
-        );
+      if (expression.body.kind !== "block") {
+        const refined = this.refine(expression.body, bodyType, expected);
+        if (!this.isAssignable(expected, refined)) {
+          this.error(
+            `return type mismatch: expected '${typeToString(expected)}', got '${typeToString(refined)}'`,
+            expression.body.span,
+          );
+        }
       }
     } else if (context) {
       const returns = expression.body.kind === "block" ? context.returns : [bodyType];

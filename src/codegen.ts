@@ -1677,6 +1677,16 @@ export class CodeGenerator {
         return `v_set_length_${suffix}(${receiver})`;
       }
     }
+    if (expression.callee.kind === "member") {
+      const objectType = substitute(
+        this.types.get(expression.callee.object) ?? ERROR_TYPE,
+        this.mapping,
+      );
+      if (objectType.kind === "enum") {
+        const lowered = this.enumMethod(expression, objectType);
+        if (lowered !== null) return lowered;
+      }
+    }
     if (expression.callee.kind === "identifier" && expression.callee.name === "map") {
       const type = substitute(this.types.get(expression) ?? ERROR_TYPE, this.mapping);
       if (type.kind === "map") {
@@ -2032,6 +2042,72 @@ export class CodeGenerator {
         this.error(`unknown ui operation '${property}'`, expression.span);
         return "0";
     }
+  }
+
+  /** Lowers Option/Result combinators on their tagged-union representation. */
+  private enumMethod(
+    expression: Extract<Expression, { kind: "call" }>,
+    objectType: EnumType,
+  ): string | null {
+    if (expression.callee.kind !== "member") return null;
+    const property = expression.callee.property;
+    const result = substitute(this.types.get(expression) ?? ERROR_TYPE, this.mapping);
+    const inTemp = this.temporary("v_in");
+    const setup = `${cTypeOf(objectType)} ${inTemp} = ${this.expression(expression.callee.object)};`;
+    const some = this.variantInfo.get("Some")?.index ?? 0;
+    const none = this.variantInfo.get("None")?.index ?? 1;
+    const ok = this.variantInfo.get("Ok")?.index ?? 0;
+    const err = this.variantInfo.get("Err")?.index ?? 1;
+
+    if (objectType.name === "Option") {
+      if (property === "unwrapOr") {
+        const out = this.temporary("v_out");
+        const fallback = expression.args[0] ? this.expression(expression.args[0]) : "0";
+        return `({ ${setup} ${cTypeOf(result)} ${out} = ${fallback}; if (${inTemp}.tag == ${some}) { ${out} = ${inTemp}.data.v_Some; } ${out}; })`;
+      }
+      if (property === "map" || property === "andThen") {
+        if (result.kind !== "enum") return "0";
+        const closureArg = expression.args[0];
+        const closure = closureArg ? this.expression(closureArg) : "0";
+        const closureType = closureArg
+          ? substitute(this.types.get(closureArg) ?? ERROR_TYPE, this.mapping)
+          : ERROR_TYPE;
+        const fn = this.temporary("v_f");
+        const out = this.temporary("v_out");
+        let value = `${fn}.fn(${fn}.env, ${inTemp}.data.v_Some)`;
+        if (property === "map") {
+          value = `((${structName(result)}){ .tag = ${some}, .data = { .v_Some = ${value} } })`;
+        }
+        return `({ ${setup} ${cTypeOf(closureType)} ${fn} = ${closure}; ${structName(result)} ${out}; if (${inTemp}.tag == ${some}) { ${out} = ${value}; } else { ${out} = ((${structName(result)}){ .tag = ${none} }); } ${out}; })`;
+      }
+    }
+    if (objectType.name === "Result") {
+      if (property === "isOk" || property === "isErr") {
+        const tag = property === "isOk" ? ok : err;
+        return `({ ${setup} ${inTemp}.tag == ${tag}; })`;
+      }
+      if (property === "unwrapOr") {
+        const out = this.temporary("v_out");
+        const fallback = expression.args[0] ? this.expression(expression.args[0]) : "0";
+        return `({ ${setup} ${cTypeOf(result)} ${out} = ${fallback}; if (${inTemp}.tag == ${ok}) { ${out} = ${inTemp}.data.v_Ok; } ${out}; })`;
+      }
+      if (property === "map" || property === "andThen") {
+        if (result.kind !== "enum") return "0";
+        const closureArg = expression.args[0];
+        const closure = closureArg ? this.expression(closureArg) : "0";
+        const closureType = closureArg
+          ? substitute(this.types.get(closureArg) ?? ERROR_TYPE, this.mapping)
+          : ERROR_TYPE;
+        const fn = this.temporary("v_f");
+        const out = this.temporary("v_out");
+        let value = `${fn}.fn(${fn}.env, ${inTemp}.data.v_Ok)`;
+        if (property === "map") {
+          value = `((${structName(result)}){ .tag = ${ok}, .data = { .v_Ok = ${value} } })`;
+        }
+        return `({ ${setup} ${cTypeOf(closureType)} ${fn} = ${closure}; ${structName(result)} ${out}; if (${inTemp}.tag == ${ok}) { ${out} = ${value}; } else { ${out} = ((${structName(result)}){ .tag = ${err}, .data = { .v_Err = ${inTemp}.data.v_Err } }); } ${out}; })`;
+      }
+    }
+    return null;
   }
 
   /** Lowers `thread.spawn`/`thread.join` to pthreads. */
