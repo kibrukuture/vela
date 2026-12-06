@@ -228,7 +228,7 @@ const UI_PRELUDE: string[] = [
   "#include <SDL2/SDL_ttf.h>",
   "#include <SDL2/SDL_image.h>",
   "",
-  "typedef struct VelaWindow { SDL_Window *window; SDL_Renderer *renderer; TTF_Font *font; int width; int height; int last_key; } VelaWindow;",
+  "typedef struct VelaWindow { SDL_Window *window; SDL_Renderer *renderer; TTF_Font *font; int width; int height; int last_key; char text[64]; } VelaWindow;",
   "static VelaWindow *vela_ui_window(double width, double height, const char *title) {",
   "  static bool initialized = false;",
   "  if (!initialized) { SDL_Init(SDL_INIT_VIDEO); TTF_Init(); initialized = true; }",
@@ -242,6 +242,9 @@ const UI_PRELUDE: string[] = [
   '  static const char *fonts[] = { "/usr/share/fonts/ttf-dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans.ttf", "/usr/share/fonts/noto/NotoSans-Regular.ttf", "/System/Library/Fonts/Helvetica.ttc", NULL };',
   "  w->font = NULL;",
   "  for (int i = 0; fonts[i] && !w->font; i++) w->font = TTF_OpenFont(fonts[i], 16);",
+  "  w->last_key = 0;",
+  "  w->text[0] = 0;",
+  "  SDL_StartTextInput();",
   "  return w;",
   "}",
   "static void vela_ui_color(SDL_Renderer *renderer, double color) {",
@@ -313,6 +316,7 @@ const UI_PRELUDE: string[] = [
   "  SDL_Event event;",
   "  while (SDL_PollEvent(&event)) {",
   "    if (event.type == SDL_QUIT) return 1;",
+  "    if (event.type == SDL_TEXTINPUT) { if (w) { strncpy(w->text, event.text.text, sizeof w->text - 1); w->text[sizeof w->text - 1] = 0; } return 7; }",
   "    if (event.type == SDL_KEYDOWN) { if (w) w->last_key = event.key.keysym.sym; return 2; }",
   "    if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_RIGHT) return 6;",
   "    if (event.type == SDL_MOUSEBUTTONDOWN) return 3;",
@@ -325,6 +329,7 @@ const UI_PRELUDE: string[] = [
   "static double vela_ui_mouse_y(void) { int x = 0, y = 0; SDL_GetMouseState(&x, &y); return y; }",
   "static double vela_ui_mouse_down(void) { int x = 0, y = 0; return SDL_GetMouseState(&x, &y) != 0; }",
   "static double vela_ui_key(VelaWindow *w) { return w ? w->last_key : 0; }",
+  "static const char *vela_ui_text_input(VelaWindow *w) { return w ? w->text : \"\"; }",
   "static double vela_ui_width(VelaWindow *w) { int width = 0, height = 0; if (w && w->window) SDL_GetWindowSize(w->window, &width, &height); return width; }",
   "static double vela_ui_height(VelaWindow *w) { int width = 0, height = 0; if (w && w->window) SDL_GetWindowSize(w->window, &width, &height); return height; }",
   "static double vela_ui_pixel(VelaWindow *w, double x, double y) {",
@@ -1630,6 +1635,8 @@ export class CodeGenerator {
       case "roundRect":
         return `vela_ui_round_rect(${arg(0, "0")}, ${arg(1, "0")}, ${arg(2, "0")}, ${arg(3, "0")}, ${arg(4, "0")}, ${arg(5, "0")}, ${arg(6, "0")})`;
       case "text":
+        return `vela_ui_text_input(${arg(0, "0")})`;
+      case "drawText":
         return `vela_ui_text(${arg(0, "0")}, ${arg(1, "0")}, ${arg(2, "0")}, ${arg(3, '""')}, ${arg(4, "0")})`;
       case "present":
         return `vela_ui_present(${arg(0, "0")})`;

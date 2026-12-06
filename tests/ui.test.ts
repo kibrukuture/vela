@@ -19,7 +19,7 @@ describe("ui builtins", () => {
       ui.rectA(w, 0, 0, 10, 10, 0xFFFFFF, 128);
       ui.circle(w, 50, 50, 8, 0x00FF00);
       ui.roundRect(w, 60, 10, 40, 20, 6, 0x0000FF);
-      ui.text(w, 10, 80, "Vela", 0xFFFFFF);
+      ui.drawText(w, 10, 80, "Vela", 0xFFFFFF);
       let code = ui.poll(w);
       let mx = ui.mouseX();
       let my = ui.mouseY();
@@ -29,6 +29,7 @@ describe("ui builtins", () => {
       let ww = ui.width(w);
       let wh = ui.height(w);
       let key = ui.key(w);
+      let typed = ui.text(w);
       ui.present(w);
     `;
     expect(messages(source)).toEqual([]);
@@ -48,8 +49,8 @@ describe("ui builtins", () => {
     const source = `
       let w = ui.window(10, 10, "t");
       let label = "hi";
-      ui.text(w, 0, 0, label, 0xFFFFFF);
-      ui.text(w, 0, 20, label, 0xFFFFFF);
+      ui.drawText(w, 0, 0, label, 0xFFFFFF);
+      ui.drawText(w, 0, 20, label, 0xFFFFFF);
     `;
     const parsed = parse(source);
     expect(parsed.diagnostics).toEqual([]);

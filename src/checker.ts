@@ -508,6 +508,8 @@ export class Checker {
           returnType: VOID,
         };
       case "text":
+        return { kind: "function", params: [WINDOW], returnType: STRING };
+      case "drawText":
         return {
           kind: "function",
           params: [WINDOW, NUMBER, NUMBER, STRING, NUMBER],
