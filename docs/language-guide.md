@@ -87,7 +87,14 @@ if (counter < limit) {
 while (counter < limit) {
   counter = counter + 1;
 }
+
+for (let i = 0; i < 3; i = i + 1) {
+  print(i);
+}
 ```
+
+C-style `for` loops are desugared to a scoped block with a `while`: the
+initializer's variable is not visible after the loop.
 
 Blocks introduce a scope. `return` exits the enclosing function.
 

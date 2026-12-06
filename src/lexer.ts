@@ -38,6 +38,7 @@ export const KEYWORDS: ReadonlySet<string> = new Set([
   "if",
   "else",
   "while",
+  "for",
   "true",
   "false",
   "match",

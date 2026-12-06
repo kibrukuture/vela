@@ -65,6 +65,7 @@ const STATEMENT_STARTS: ReadonlySet<string> = new Set([
   "if",
   "else",
   "while",
+  "for",
 ]);
 
 const EOF_TOKEN: Token = {
@@ -204,6 +205,7 @@ export class Parser {
     if (this.match("return")) return this.parseReturn(start);
     if (this.match("if")) return this.parseIf(start);
     if (this.match("while")) return this.parseWhile(start);
+    if (this.match("for")) return this.parseFor(start);
     if (this.check("{")) return this.parseBlock();
 
     const expression = this.parseExpression();
@@ -324,6 +326,53 @@ export class Parser {
     const statement: IfStatement = { kind: "if", condition, thenBranch, span: this.spanOf(start) };
     if (elseBranch) statement.elseBranch = elseBranch;
     return statement;
+  }
+
+  // `for (init; cond; update) body` desugars to `{ init; while (cond) { body; update; } }`.
+  private parseFor(start: Token): Statement {
+    this.expect("(", "expected '(' after 'for'");
+    const statements: Statement[] = [];
+
+    if (!this.check(";")) {
+      const initStart = this.peek();
+      if (this.match("let")) {
+        statements.push(this.parseLet(initStart, true));
+      } else if (this.match("const")) {
+        statements.push(this.parseLet(initStart, false));
+      } else {
+        const expression = this.parseExpression();
+        statements.push({ kind: "expression", expression, span: this.spanOf(initStart) });
+        this.expect(";", "expected ';' after for initializer");
+      }
+    } else {
+      this.advance();
+    }
+
+    let condition: Expression = { kind: "boolean", value: true, span: start.span };
+    if (!this.check(";")) {
+      condition = this.parseExpression();
+    }
+    this.expect(";", "expected ';' after for condition");
+
+    let update: Expression | undefined;
+    if (!this.check(")")) {
+      update = this.parseExpression();
+    }
+    this.expect(")", "expected ')' after for update");
+
+    const body = this.parseBlock();
+    const inner: Statement[] = [...body.statements];
+    if (update) {
+      inner.push({ kind: "expression", expression: update, span: update.span });
+    }
+    const loop: WhileStatement = {
+      kind: "while",
+      condition,
+      body: { kind: "block", statements: inner, span: body.span },
+      span: this.spanOf(start),
+    };
+    statements.push(loop);
+    return { kind: "block", statements, span: this.spanOf(start) };
   }
 
   private parseWhile(start: Token): WhileStatement {

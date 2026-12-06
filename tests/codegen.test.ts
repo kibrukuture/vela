@@ -425,6 +425,21 @@ describe("C codegen", () => {
     expect(compileAndRun(source)).toBe("ping\n");
   });
 
+  test("for loops", () => {
+    const source = `
+      let total = 0;
+      for (let i = 0; i < 4; i = i + 1) { total = total + i; }
+      print(total);
+      fn firstOver(limit: number): number {
+        for (let i = 0; ; i = i + 1) {
+          if (i > limit) { return i; }
+        }
+      }
+      print(firstOver(3));
+    `;
+    expect(compileAndRun(source)).toBe("6\n4\n");
+  });
+
   test("path and time helpers", () => {
     const source = `
       ${PRELUDE_SOURCE}

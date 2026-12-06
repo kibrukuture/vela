@@ -368,6 +368,15 @@ describe("checker expressions", () => {
     ]);
   });
 
+  test("for loop variables are scoped to the loop", () => {
+    expect(
+      check("let total = 0; for (let i = 0; i < 3; i = i + 1) { total = total + i; }"),
+    ).toEqual([]);
+    expect(messages("for (let i = 0; i < 3; i = i + 1) { } let x = i;")).toEqual([
+      "unknown name 'i'",
+    ]);
+  });
+
   test("match must be exhaustive", () => {
     expect(messages("fn f(n: number): number { return match n { 0 => 1 }; }")).toEqual([
       "match is not exhaustive: add a wildcard arm",
