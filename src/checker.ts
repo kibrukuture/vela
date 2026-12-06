@@ -28,6 +28,7 @@ export type Type =
   | SocketType
   | ProcessType
   | WindowType
+  | PtyType
   | ErrorType;
 
 export interface PrimitiveType {
@@ -110,6 +111,11 @@ export interface WindowType {
   kind: "window";
 }
 
+/** A pseudo-terminal master/slave pair. */
+export interface PtyType {
+  kind: "pty";
+}
+
 /** Sentinel that suppresses cascading errors. */
 export interface ErrorType {
   kind: "error";
@@ -124,6 +130,7 @@ const MUTEX: Type = { kind: "mutex" };
 const SOCKET: Type = { kind: "socket" };
 const PROCESS: Type = { kind: "process" };
 const WINDOW: Type = { kind: "window" };
+const PTY: Type = { kind: "pty" };
 const ERROR: Type = { kind: "error" };
 
 export function typeToString(type: Type): string {
@@ -163,6 +170,8 @@ export function typeToString(type: Type): string {
       return "Process";
     case "window":
       return "Window";
+    case "pty":
+      return "Pty";
     case "error":
       return "<error>";
   }
@@ -381,6 +390,7 @@ export class Checker {
           Window: WINDOW,
           Socket: SOCKET,
           Process: PROCESS,
+          Pty: PTY,
         };
         const simpleType = simpleTypes[node.name];
         if (simpleType) {
@@ -583,6 +593,16 @@ export class Checker {
         return { kind: "function", params: [NUMBER], returnType: STRING };
       case "lowercase":
         return { kind: "function", params: [STRING], returnType: STRING };
+      case "ptyOpen":
+        return { kind: "function", params: [], returnType: PTY };
+      case "ptySpawn":
+        return { kind: "function", params: [PTY, STRING], returnType: PROCESS };
+      case "ptyRead":
+        return { kind: "function", params: [PTY], returnType: STRING };
+      case "ptyWrite":
+        return { kind: "function", params: [PTY, STRING], returnType: BOOL };
+      case "ptyClose":
+        return { kind: "function", params: [PTY], returnType: VOID };
       default:
         return null;
     }

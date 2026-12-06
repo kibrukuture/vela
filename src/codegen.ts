@@ -207,6 +207,14 @@ const PRELUDE: string[] = [
   "}",
 ];
 
+const PTY_BUILTINS: ReadonlySet<string> = new Set([
+  "ptyOpen",
+  "ptySpawn",
+  "ptyRead",
+  "ptyWrite",
+  "ptyClose",
+]);
+
 /** SDL2 window/render/text shim, emitted only for programs that use `ui`. */
 const UI_PRELUDE: string[] = [
   "#include <SDL2/SDL.h>",
@@ -335,6 +343,63 @@ const UI_PRELUDE: string[] = [
   "}",
 ];
 
+/** Pseudo-terminal shim, emitted only for programs that use pty builtins. */
+const PTY_PRELUDE: string[] = [
+  "#include <fcntl.h>",
+  "#include <poll.h>",
+  "#include <termios.h>",
+  "#include <sys/ioctl.h>",
+  "",
+  "typedef struct VelaPty { int master; char name[128]; } VelaPty;",
+  "static VelaPty *vela_pty_open(void) {",
+  "  VelaPty *pty = malloc(sizeof *pty);",
+  "  pty->master = posix_openpt(O_RDWR | O_NOCTTY);",
+  "  if (pty->master < 0) { free(pty); return NULL; }",
+  "  grantpt(pty->master);",
+  "  unlockpt(pty->master);",
+  "  const char *name = ptsname(pty->master);",
+  "  if (!name) { close(pty->master); free(pty); return NULL; }",
+  "  strncpy(pty->name, name, sizeof pty->name - 1);",
+  "  pty->name[sizeof pty->name - 1] = 0;",
+  "  return pty;",
+  "}",
+  "static int vela_pty_spawn(VelaPty *pty, const char *command) {",
+  "  if (!pty) return -1;",
+  "  pid_t pid = fork();",
+  "  if (pid == 0) {",
+  "    setsid();",
+  "    int slave = open(pty->name, O_RDWR);",
+  "    if (slave < 0) _exit(127);",
+  "    ioctl(slave, TIOCSCTTY, 0);",
+  "    dup2(slave, 0); dup2(slave, 1); dup2(slave, 2);",
+  "    if (slave > 2) close(slave);",
+  "    close(pty->master);",
+  '    execl("/bin/sh", "sh", "-c", command, (char *)NULL);',
+  "    _exit(127);",
+  "  }",
+  "  return (int)pid;",
+  "}",
+  "static bool vela_pty_write(VelaPty *pty, const char *text) {",
+  "  if (!pty) return false;",
+  "  return write(pty->master, text, strlen(text)) >= 0;",
+  "}",
+  "static const char *vela_pty_read(VelaPty *pty) {",
+  "  static char buffer[4096];",
+  '  if (!pty) return "";',
+  "  struct pollfd fds = { pty->master, POLLIN, 0 };",
+  "  if (poll(&fds, 1, 2000) <= 0) return \"\";",
+  "  ssize_t n = read(pty->master, buffer, sizeof buffer - 1);",
+  '  if (n <= 0) return "";',
+  "  buffer[n] = 0;",
+  "  return buffer;",
+  "}",
+  "static void vela_pty_close(VelaPty *pty) {",
+  "  if (!pty) return;",
+  "  close(pty->master);",
+  "  free(pty);",
+  "}",
+];
+
 /** Renders a Vela string as a C string literal. */
 function cStringLiteral(value: string): string {
   let out = '"';
@@ -406,6 +471,8 @@ export function cTypeOf(type: Type | undefined): string {
       return "int";
     case "window":
       return "VelaWindow *";
+    case "pty":
+      return "VelaPty *";
     case "arc":
       return `A_${mangleType(type)}`;
     case "channel":
@@ -485,6 +552,8 @@ export class CodeGenerator {
   private temporaries = 0;
   /** True when the program uses the `ui` SDL shim. */
   private usesUI = false;
+  /** True when the program uses the PTY shim. */
+  private usesPty = false;
   /** Return type of the function being emitted, for `?`. */
   private currentReturn: Type | undefined;
 
@@ -523,6 +592,9 @@ export class CodeGenerator {
     for (const line of PRELUDE) writer.line(line);
     if (this.usesUI) {
       for (const line of UI_PRELUDE) writer.line(line);
+    }
+    if (this.usesPty) {
+      for (const line of PTY_PRELUDE) writer.line(line);
     }
     this.emitHandleTypedefs(writer);
     this.emitTypes(writer);
@@ -771,6 +843,9 @@ export class CodeGenerator {
           expression.callee.object.name === "ui"
         ) {
           this.usesUI = true;
+        }
+        if (expression.callee.kind === "identifier" && PTY_BUILTINS.has(expression.callee.name)) {
+          this.usesPty = true;
         }
         this.collectExpression(expression.callee, mapping);
         for (const arg of expression.args) this.collectExpression(arg, mapping);
@@ -1426,6 +1501,16 @@ export class CodeGenerator {
           return `vela_number_to_string(${args[0] ?? "0"})`;
         case "lowercase":
           return `vela_lowercase(${args[0] ?? '""'})`;
+        case "ptyOpen":
+          return "vela_pty_open()";
+        case "ptySpawn":
+          return `vela_pty_spawn(${args[0] ?? "0"}, ${args[1] ?? '""'})`;
+        case "ptyRead":
+          return `vela_pty_read(${args[0] ?? "0"})`;
+        case "ptyWrite":
+          return `vela_pty_write(${args[0] ?? "0"}, ${args[1] ?? '""'})`;
+        case "ptyClose":
+          return `vela_pty_close(${args[0] ?? "0"})`;
       }
     }
     if (expression.callee.kind !== "identifier") {

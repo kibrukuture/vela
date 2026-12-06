@@ -83,6 +83,11 @@ const BORROWING_BUILTINS: ReadonlySet<string> = new Set([
   "send",
   "receive",
   "close",
+  "ptyOpen",
+  "ptySpawn",
+  "ptyRead",
+  "ptyWrite",
+  "ptyClose",
 ]);
 
 /**
@@ -111,6 +116,7 @@ export function isCopy(type: Type | undefined): boolean {
     case "arc":
     case "channel":
     case "vec":
+    case "pty":
       return false;
   }
 }
