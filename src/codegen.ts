@@ -315,6 +315,10 @@ const PRELUDE: string[] = [
   "  out[n * 2] = 0;",
   "  return out;",
   "}",
+  "static void vela_panic(const char *message, const char *file, double line, double column) {",
+  "  fprintf(stderr, \"panic: %s (%s:%g:%g)\\n\", message, file, line, column);",
+  "  exit(101);",
+  "}",
   "static double vela_parse_number(const char *value) { return strtod(value, NULL); }",
   'static const char *vela_getenv(const char *name) { const char *value = getenv(name); return value ? value : ""; }',
   "static const char *vela_concat(const char *a, const char *b) {",
@@ -936,12 +940,18 @@ interface FunctionInstance {
 }
 
 /** Lowers a type-checked Vela program to C, monomorphizing generics. */
-export function generateC(program: Program, types: ReadonlyMap<object, Type>): CodegenResult {
-  return new CodeGenerator(types).generate(program);
+export function generateC(
+  program: Program,
+  types: ReadonlyMap<object, Type>,
+  file = "<source>",
+): CodegenResult {
+  return new CodeGenerator(types, file).generate(program);
 }
 
 export class CodeGenerator {
   private readonly types: ReadonlyMap<object, Type>;
+  /** Source name used in diagnostics such as panic locations. */
+  private readonly file: string;
   private readonly diagnostics: Diagnostic[] = [];
   private readonly interfaceDecls = new Map<string, InterfaceDeclaration>();
   private readonly enumDecls = new Map<string, EnumDeclaration>();
@@ -982,8 +992,9 @@ export class CodeGenerator {
   /** Return type of the function being emitted, for `?`. */
   private currentReturn: Type | undefined;
 
-  constructor(types: ReadonlyMap<object, Type>) {
+  constructor(types: ReadonlyMap<object, Type>, file = "<source>") {
     this.types = types;
+    this.file = file;
   }
 
   generate(program: Program): CodegenResult {
@@ -1840,10 +1851,23 @@ export class CodeGenerator {
       case "object": {
         const type = substitute(this.types.get(expression) ?? ERROR_TYPE, this.mapping);
         const name = type.kind === "interface" ? structName(type) : "S_error";
-        const fields = expression.fields
-          .map((field) => `.v_${field.name} = ${this.expression(field.value)}`)
-          .join(", ");
-        return `((${name}){ ${fields} })`;
+        const parts: string[] = [];
+        const provided = new Set<string>();
+        for (const field of expression.fields) {
+          provided.add(field.name);
+          parts.push(`.v_${field.name} = ${this.expression(field.value)}`);
+        }
+        // Omitted optional fields get their zero value, never uninitialized
+        // memory (an absent optional string must be "", not NULL).
+        const declaration = this.interfaceDecls.get(expression.typeName);
+        if (declaration) {
+          for (const field of declaration.fields) {
+            if (provided.has(field.name) || !field.optional) continue;
+            const fieldType = this.types.get(field);
+            parts.push(`.v_${field.name} = ${fieldType?.kind === "string" ? '""' : "{ 0 }"}`);
+          }
+        }
+        return `((${name}){ ${parts.join(", ")} })`;
       }
       case "match":
         return this.match(expression);
@@ -2186,6 +2210,7 @@ export class CodeGenerator {
     }
     if (expression.callee.kind === "identifier" && !this.functionDecls.has(expression.callee.name)) {
       const args = expression.args.map((arg) => this.expression(arg));
+      const span = expression.span;
       switch (expression.callee.name) {
         case "readFile":
           return `vela_read_file(${args[0] ?? '""'})`;
@@ -2319,6 +2344,8 @@ export class CodeGenerator {
           return `vela_sha256(${args[0] ?? '""'})`;
         case "randomBytes":
           return `vela_random_bytes(${args[0] ?? "0"})`;
+        case "panic":
+          return `vela_panic(${args[0] ?? '""'}, ${cStringLiteral(this.file)}, ${span.line}.0, ${span.column}.0)`;
       }
     }
     // Calls through a function value (for example a closure).
@@ -2608,6 +2635,11 @@ export class CodeGenerator {
     const err = this.variantInfo.get("Err")?.index ?? 1;
 
     if (objectType.name === "Option") {
+      if (property === "okOr") {
+        if (result.kind !== "enum") return "0";
+        const arg = expression.args[0] ? this.expression(expression.args[0]) : "0";
+        return `({ ${setup} ${structName(result)} v_out; if (${inTemp}.tag == ${some}) { v_out = ((${structName(result)}){ .tag = ${ok}, .data = { .v_Ok = ${inTemp}.data.v_Some } }); } else { v_out = ((${structName(result)}){ .tag = ${err}, .data = { .v_Err = ${arg} } }); } v_out; })`;
+      }
       if (property === "unwrapOr") {
         const out = this.temporary("v_out");
         const fallback = expression.args[0] ? this.expression(expression.args[0]) : "0";
@@ -2634,10 +2666,21 @@ export class CodeGenerator {
         const tag = property === "isOk" ? ok : err;
         return `({ ${setup} ${inTemp}.tag == ${tag}; })`;
       }
-      if (property === "unwrapOr") {
+      if (property === "unwrapOr" || property === "okOr") {
         const out = this.temporary("v_out");
         const fallback = expression.args[0] ? this.expression(expression.args[0]) : "0";
         return `({ ${setup} ${cTypeOf(result)} ${out} = ${fallback}; if (${inTemp}.tag == ${ok}) { ${out} = ${inTemp}.data.v_Ok; } ${out}; })`;
+      }
+      if (property === "mapErr") {
+        if (result.kind !== "enum") return "0";
+        const closureArg = expression.args[0];
+        const closure = closureArg ? this.expression(closureArg) : "0";
+        const closureType = closureArg
+          ? substitute(this.types.get(closureArg) ?? ERROR_TYPE, this.mapping)
+          : ERROR_TYPE;
+        const fn = this.temporary("v_f");
+        const out = this.temporary("v_out");
+        return `({ ${setup} ${cTypeOf(closureType)} ${fn} = ${closure}; ${structName(result)} ${out}; if (${inTemp}.tag == ${ok}) { ${out} = ((${structName(result)}){ .tag = ${ok}, .data = { .v_Ok = ${inTemp}.data.v_Ok } }); } else { ${out} = ((${structName(result)}){ .tag = ${err}, .data = { .v_Err = ${fn}.fn(${fn}.env, ${inTemp}.data.v_Err) } }); } ${out}; })`;
       }
       if (property === "map" || property === "andThen") {
         if (result.kind !== "enum") return "0";

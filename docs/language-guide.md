@@ -195,7 +195,8 @@ For `Result`, the error type must match the function's error type exactly.
 ### Combinators
 
 `Option<T>` has `map`, `andThen` and `unwrapOr`; `Result<T, E>` has `map`,
-`andThen`, `unwrapOr`, `isOk` and `isErr`:
+`andThen`, `unwrapOr`, `okOr`, `mapErr`, `isOk` and `isErr`. `Option.okOr(error)`
+converts to a `Result`:
 
 ```vela
 let some: Option<number> = Some(2);
@@ -204,6 +205,23 @@ print(some.map((n: number): number => n * 2).unwrapOr(0)); // 4
 let ok: Result<number, string> = Ok(2);
 print(ok.isOk());          // true
 print(ok.unwrapOr(0));      // 2
+print(ok.mapErr((e: string): number => stringLength(e)).okOr(0)); // 2
+```
+
+### Errors and panic
+
+`panic(message)` aborts immediately and uncatchably, printing
+`panic: message (file:line:column)` and exiting with status 101. Recoverable
+errors use `Result`; the prelude also has a standard error value:
+
+```vela
+interface Error {
+  message: string;
+  cause?: string;
+}
+
+let problem = newError("broken");
+let wrapped = newErrorWithCause("outer", "inner");
 ```
 
 ## Ownership

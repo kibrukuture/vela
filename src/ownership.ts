@@ -119,6 +119,7 @@ const BORROWING_BUILTINS: ReadonlySet<string> = new Set([
   "random",
   "sha256",
   "randomBytes",
+  "panic",
 ]);
 
 /**

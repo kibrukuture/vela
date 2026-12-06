@@ -8,6 +8,19 @@ export const PRELUDE_SOURCE = `
 enum Option<T> { Some(T), None }
 enum Result<T, E> { Ok(T), Err(E) }
 
+interface Error {
+  message: string;
+  cause?: string;
+}
+
+fn newError(message: string): Error {
+  return Error { message: message };
+}
+
+fn newErrorWithCause(message: string, cause: string): Error {
+  return Error { message: message, cause: cause };
+}
+
 fn lastIndexOf(text: string, needle: string): number {
   let last = -1;
   let offset = 0;

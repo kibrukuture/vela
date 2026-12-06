@@ -745,6 +745,15 @@ export class Checker {
       if (property === "unwrapOr") {
         return { kind: "function", params: [inner], returnType: inner };
       }
+      if (property === "okOr") {
+        const e: Type = { kind: "typeParam", name: "E" };
+        return {
+          kind: "function",
+          typeParams: ["E"],
+          params: [e],
+          returnType: { kind: "enum", name: "Result", args: [inner, e] },
+        };
+      }
     }
     if (object.name === "Result" && object.args.length >= 2) {
       const ok = object.args[0] ?? ERROR;
@@ -769,6 +778,18 @@ export class Checker {
       }
       if (property === "unwrapOr") {
         return { kind: "function", params: [ok], returnType: ok };
+      }
+      if (property === "okOr") {
+        return { kind: "function", params: [ok], returnType: ok };
+      }
+      if (property === "mapErr") {
+        const f: Type = { kind: "typeParam", name: "F" };
+        return {
+          kind: "function",
+          typeParams: ["F"],
+          params: [{ kind: "function", params: [err], returnType: f }],
+          returnType: { kind: "enum", name: "Result", args: [ok, f] },
+        };
       }
       if (property === "isOk" || property === "isErr") {
         return { kind: "function", params: [], returnType: BOOL };
@@ -965,6 +986,8 @@ export class Checker {
         return { kind: "function", params: [STRING], returnType: STRING };
       case "randomBytes":
         return { kind: "function", params: [NUMBER], returnType: STRING };
+      case "panic":
+        return { kind: "function", params: [STRING], returnType: VOID };
       default:
         return null;
     }

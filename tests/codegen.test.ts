@@ -487,6 +487,50 @@ describe("C codegen", () => {
     );
   });
 
+  test("panic aborts with a source location", () => {
+    const source = `fn boom(): number { panic("boom"); return 0; }\nprint(boom());`;
+    const parsed = parse(source);
+    expect(parsed.diagnostics).toEqual([]);
+    const checker = new Checker();
+    expect(checker.check(parsed.program).diagnostics).toEqual([]);
+    const generated = generateC(parsed.program, checker.types, "test.vela");
+    expect(generated.diagnostics).toEqual([]);
+    const dir = mkdtempSync(join(systemTmpdir(), "vela-panic-"));
+    try {
+      const cPath = join(dir, "main.c");
+      const binPath = join(dir, "main");
+      writeFileSync(cPath, generated.code);
+      execFileSync("clang", ["-O2", "-o", binPath, cPath, "-lm"], { stdio: "pipe" });
+      const result = spawnSync(binPath, [], { encoding: "utf8" });
+      expect(result.status).toBe(101);
+      expect(result.stderr).toContain("panic: boom (test.vela:1:");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("error helpers", () => {
+    const source = `
+      ${PRELUDE_SOURCE}
+      let failure: Result<number, string> = Err("bad");
+      let mapped = failure.mapErr((message: string): number => stringLength(message));
+      print(match mapped { Ok(v) => v, Err(length) => length });
+      let good: Result<number, string> = Ok(7);
+      print(good.okOr(0));
+      let missing: Option<number> = None;
+      let converted = missing.okOr("missing value");
+      print(match converted { Ok(v) => v, Err(message) => stringLength(message) });
+      let present: Option<number> = Some(5);
+      print(match present.okOr("x") { Ok(v) => v, Err(m) => -1 });
+      let problem = newError("broken");
+      print(problem.message);
+      print(problem.cause);
+      let wrapped = newErrorWithCause("outer", "inner");
+      print(wrapped.cause);
+    `;
+    expect(compileAndRun(source)).toBe("3\n7\n13\n5\nbroken\n\ninner\n");
+  });
+
   test("sha256 and randomBytes", () => {
     const source = `
       print(sha256(""));

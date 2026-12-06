@@ -50,7 +50,7 @@ export function usage(): string {
 }
 
 /** Runs the checking, ownership and codegen stages over one program. */
-export function compileProgram(program: Program): CompileResult {
+export function compileProgram(program: Program, file?: string): CompileResult {
   const diagnostics: Diagnostic[] = [];
 
   const checker = new Checker();
@@ -58,7 +58,7 @@ export function compileProgram(program: Program): CompileResult {
   diagnostics.push(...new OwnershipChecker(checker.types).check(program).diagnostics);
   if (diagnostics.length > 0) return { code: null, diagnostics };
 
-  const generated = generateC(program, checker.types);
+  const generated = generateC(program, checker.types, file);
   diagnostics.push(...generated.diagnostics);
   if (diagnostics.length > 0) return { code: null, diagnostics };
 
@@ -96,7 +96,7 @@ export function compileFile(file: string): CompileResult {
     return { code: null, diagnostics: linked.diagnostics };
   }
   const combined = withPrelude(linked.program);
-  const compiled = compileProgram(combined.program);
+  const compiled = compileProgram(combined.program, file);
   return { ...compiled, diagnostics: [...combined.diagnostics, ...compiled.diagnostics] };
 }
 
