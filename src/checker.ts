@@ -1185,6 +1185,21 @@ export class Checker {
         this.checkBlock(statement.body, scope);
         return;
       }
+      case "forEach": {
+        const iterable = this.checkExpression(statement.iterable, scope);
+        let element: Type = ERROR;
+        if (iterable.kind === "vec" || iterable.kind === "set") {
+          element = iterable.inner;
+        } else if (iterable.kind === "map") {
+          element = iterable.key;
+        } else if (iterable.kind !== "error") {
+          this.error(`cannot iterate over '${typeToString(iterable)}'`, statement.iterable.span);
+        }
+        const inner = new Scope(scope);
+        inner.declare({ name: statement.name, type: element, mutable: false, span: statement.span });
+        this.checkBlock(statement.body, inner);
+        return;
+      }
       case "block":
         this.checkBlock(statement, scope);
         return;

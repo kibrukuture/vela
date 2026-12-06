@@ -368,6 +368,22 @@ describe("checker expressions", () => {
     ]);
   });
 
+  test("for-of loops type the element", () => {
+    expect(
+      check("let numbers: Vec<number> = vec(); for (let x of numbers) { let n: number = x; }"),
+    ).toEqual([]);
+    expect(check('let words: Set<string> = set(); for (let word of words) { let s: string = word; }')).toEqual(
+      [],
+    );
+    expect(
+      check('let scores: Map<string, number> = map(); for (let key of scores) { let s: string = key; }'),
+    ).toEqual([]);
+    expect(messages("for (let x of 1) { }")).toEqual(["cannot iterate over 'number'"]);
+    expect(messages("let numbers: Vec<number> = vec(); for (let x of numbers) { let s: string = x; }")).toEqual(
+      ["type mismatch: expected 'string', got 'number'"],
+    );
+  });
+
   test("for loop variables are scoped to the loop", () => {
     expect(
       check("let total = 0; for (let i = 0; i < 3; i = i + 1) { total = total + i; }"),

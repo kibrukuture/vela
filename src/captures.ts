@@ -131,6 +131,13 @@ class CaptureAnalyzer {
         this.expression(s.condition);
         this.block(s.body);
         return;
+      case "forEach":
+        this.expression(s.iterable);
+        this.push();
+        this.declare(s.name);
+        this.block(s.body);
+        this.pop();
+        return;
       case "block":
         this.block(s);
         return;

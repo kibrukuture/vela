@@ -234,6 +234,22 @@ export class OwnershipChecker {
       case "while":
         this.checkWhile(statement);
         break;
+      case "forEach": {
+        this.checkExpression(statement.iterable, true);
+        const saved = this.scope;
+        this.scope = new OwnershipScope(saved);
+        const iterableType = this.types.get(statement.iterable);
+        let element: Type | undefined;
+        if (iterableType?.kind === "vec" || iterableType?.kind === "set") {
+          element = iterableType.inner;
+        } else if (iterableType?.kind === "map") {
+          element = iterableType.key;
+        }
+        this.scope.declare({ name: statement.name, type: element, moved: false, borrows: 0 });
+        this.checkBlock(statement.body);
+        this.scope = saved;
+        break;
+      }
       case "block":
         this.checkBlock(statement);
         break;

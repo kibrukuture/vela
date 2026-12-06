@@ -96,6 +96,9 @@ for (let i = 0; i < 3; i = i + 1) {
 C-style `for` loops are desugared to a scoped block with a `while`: the
 initializer's variable is not visible after the loop.
 
+`for (let x of collection) { … }` iterates a `Vec` or `Set` (elements) or a
+`Map` (keys), consuming the collection.
+
 Blocks introduce a scope. `return` exits the enclosing function.
 
 ## Expressions

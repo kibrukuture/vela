@@ -14,6 +14,7 @@ import type {
   BlockStatement,
   EnumDeclaration,
   Expression,
+  ForEachStatement,
   FunctionDeclaration,
   IfStatement,
   InterfaceDeclaration,
@@ -1633,6 +1634,9 @@ export class CodeGenerator {
       case "while":
         this.writeWhile(statement, depth, writer);
         return;
+      case "forEach":
+        this.writeForEach(statement, depth, writer);
+        return;
       case "block":
         this.writeBlock(statement, depth, writer);
         return;
@@ -1674,6 +1678,26 @@ export class CodeGenerator {
     for (const inner of statement.body.statements) {
       this.statement(inner, depth + 1, writer);
     }
+    writer.line("}", depth);
+  }
+
+  // Lowers `for (let x of collection)` to an index loop over the runtime
+  // representation of Vec, Set (items) or Map (keys).
+  private writeForEach(statement: ForEachStatement, depth: number, writer: Writer): void {
+    const iterable = substitute(this.types.get(statement.iterable) ?? ERROR_TYPE, this.mapping);
+    const temp = this.temporary("v_iter");
+    let element: Type | undefined;
+    if (iterable.kind === "vec" || iterable.kind === "set") element = iterable.inner;
+    if (iterable.kind === "map") element = iterable.key;
+    writer.line("{", depth);
+    writer.line(`${cTypeOf(iterable)} ${temp} = ${this.expression(statement.iterable)};`, depth + 1);
+    writer.line(`for (long i = 0; i < ${temp}->length; i++) {`, depth + 1);
+    const access = iterable.kind === "map" ? `${temp}->keys[i]` : `${temp}->items[i]`;
+    writer.line(`${cTypeOf(element)} v_${statement.name} = ${access};`, depth + 2);
+    for (const inner of statement.body.statements) {
+      this.statement(inner, depth + 2, writer);
+    }
+    writer.line("}", depth + 1);
     writer.line("}", depth);
   }
 

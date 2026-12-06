@@ -162,6 +162,13 @@ export class Formatter {
         this.depth -= 1;
         this.line("}");
         return;
+      case "forEach":
+        this.line(`for (let ${statement.name} of ${this.expression(statement.iterable, 0)}) {`);
+        this.depth += 1;
+        for (const inner of statement.body.statements) this.statement(inner);
+        this.depth -= 1;
+        this.line("}");
+        return;
       case "block":
         this.line("{");
         this.depth += 1;

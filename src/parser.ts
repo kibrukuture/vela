@@ -331,6 +331,22 @@ export class Parser {
   // `for (init; cond; update) body` desugars to `{ init; while (cond) { body; update; } }`.
   private parseFor(start: Token): Statement {
     this.expect("(", "expected '(' after 'for'");
+
+    // `for (let x of iterable) body`
+    if (
+      (this.check("let") || this.check("const")) &&
+      this.peek(1).kind === "identifier" &&
+      this.peek(2).lexeme === "of"
+    ) {
+      this.advance();
+      const name = this.advance().lexeme;
+      this.advance(); // of
+      const iterable = this.parseExpression();
+      this.expect(")", "expected ')' after iterable");
+      const body = this.parseBlock();
+      return { kind: "forEach", name, iterable, body, span: this.spanOf(start) };
+    }
+
     const statements: Statement[] = [];
 
     if (!this.check(";")) {

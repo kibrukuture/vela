@@ -192,6 +192,14 @@ describe("parser expressions", () => {
     expect(loop.body.statements.at(-1)?.kind).toBe("expression");
   });
 
+  test("parses for-of loops", () => {
+    const statement = firstStatement("for (let x of numbers) { print(x); }");
+    if (statement.kind !== "forEach") throw new Error("expected forEach");
+    expect(statement.name).toBe("x");
+    expect(statement.iterable.kind).toBe("identifier");
+    expect(statement.body.statements).toHaveLength(1);
+  });
+
   test("match statements need no trailing semicolon", () => {
     const result = parse("match n { _ => 1 } let x = 2;");
     expect(result.diagnostics).toEqual([]);

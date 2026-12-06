@@ -425,6 +425,33 @@ describe("C codegen", () => {
     expect(compileAndRun(source)).toBe("ping\n");
   });
 
+  test("for-of loops", () => {
+    const source = `
+      let numbers: Vec<number> = vec();
+      numbers.push(1);
+      numbers.push(2);
+      numbers.push(3);
+      let total = 0;
+      for (let x of numbers) { total = total + x; }
+      print(total);
+
+      let words: Set<string> = set();
+      words.insert("a");
+      words.insert("b");
+      let joined = "";
+      for (let word of words) { joined = joined + word; }
+      print(joined);
+
+      let scores: Map<string, number> = map();
+      scores.insert("a", 1);
+      scores.insert("b", 2);
+      let keys = "";
+      for (let key of scores) { keys = keys + key; }
+      print(keys);
+    `;
+    expect(compileAndRun(source)).toBe("6\nab\nab\n");
+  });
+
   test("for loops", () => {
     const source = `
       let total = 0;

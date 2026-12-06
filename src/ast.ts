@@ -20,6 +20,7 @@ export type Statement =
   | ReturnStatement
   | IfStatement
   | WhileStatement
+  | ForEachStatement
   | BlockStatement
   | ExpressionStatement;
 
@@ -113,6 +114,14 @@ export interface IfStatement extends BaseNode {
 export interface WhileStatement extends BaseNode {
   kind: "while";
   condition: Expression;
+  body: BlockStatement;
+}
+
+/** `for (let x of collection) { ... }` */
+export interface ForEachStatement extends BaseNode {
+  kind: "forEach";
+  name: string;
+  iterable: Expression;
   body: BlockStatement;
 }
 
