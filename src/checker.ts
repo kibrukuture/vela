@@ -961,6 +961,10 @@ export class Checker {
         return { kind: "function", params: [NUMBER], returnType: NUMBER };
       case "random":
         return { kind: "function", params: [], returnType: NUMBER };
+      case "sha256":
+        return { kind: "function", params: [STRING], returnType: STRING };
+      case "randomBytes":
+        return { kind: "function", params: [NUMBER], returnType: STRING };
       default:
         return null;
     }

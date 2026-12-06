@@ -487,6 +487,24 @@ describe("C codegen", () => {
     );
   });
 
+  test("sha256 and randomBytes", () => {
+    const source = `
+      print(sha256(""));
+      print(sha256("abc"));
+      print(sha256("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"));
+      print(stringLength(sha256("anything")));
+      print(stringLength(randomBytes(8)));
+      print(randomBytes(4) != randomBytes(4));
+      print(randomBytes(0) == "");
+    `;
+    expect(compileAndRun(source)).toBe(
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n" +
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n" +
+        "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1\n" +
+        "64\n16\ntrue\ntrue\n",
+    );
+  });
+
   test("math helpers", () => {
     const source = `
       print(abs(-3));

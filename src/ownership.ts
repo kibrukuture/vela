@@ -117,6 +117,8 @@ const BORROWING_BUILTINS: ReadonlySet<string> = new Set([
   "sqrt",
   "pow",
   "random",
+  "sha256",
+  "randomBytes",
 ]);
 
 /**
