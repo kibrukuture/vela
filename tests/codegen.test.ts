@@ -424,6 +424,30 @@ describe("C codegen", () => {
     expect(compileAndRun(source)).toBe("ping\n");
   });
 
+  test("vec extras", () => {
+    const source = `
+      let numbers: Vec<number> = vec();
+      numbers.push(3);
+      numbers.push(1);
+      numbers.push(2);
+      print(numbers.contains(1));
+      print(numbers.contains(9));
+      print(numbers.indexOf(2));
+      print(numbers.indexOf(9));
+      let head: Vec<number> = numbers.slice(0, 2);
+      print(head.length());
+      print(head.get(0));
+      numbers.reverse();
+      print(numbers.get(0));
+      print(numbers.some((n: number): bool => n > 2));
+      print(numbers.every((n: number): bool => n > 0));
+      print(numbers.every((n: number): bool => n > 1));
+    `;
+    expect(compileAndRun(source)).toBe(
+      "true\nfalse\n2\n-1\n2\n3\n2\ntrue\ntrue\nfalse\n",
+    );
+  });
+
   test("string methods", () => {
     const source = `
       let text = "  Hello World  ";

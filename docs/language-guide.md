@@ -233,8 +233,10 @@ Builtins are shadowable: declaring your own `readFile` disables the builtin.
 
 Strings have methods too: `trim`, `contains`, `startsWith`, `endsWith`,
 `replace`, `slice(start, end)`, `toUpper`, `toLower`, `parseInt`, `parseFloat`
-and `split(separator)` (which returns `Vec<string>`); `Vec<string>` has
-`join(separator)`.
+and `split(separator)` (which returns `Vec<string>`). `Vec<T>` has `push`, `get`,
+`set`, `length`, `removeAt`, `join`, `reverse`, `contains`, `indexOf`,
+`slice(start, end)`, `some`, `every`, `map`, `filter`, `reduce`, `find` and
+`sort`.
 
 ## Modules and packages
 

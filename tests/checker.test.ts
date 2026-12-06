@@ -282,6 +282,14 @@ describe("checker expressions", () => {
         "let v: Vec<number> = vec(); v.push(1); v.set(0, 2); let n: number = v.get(0); let len = v.length();",
       ),
     ).toEqual([]);
+    expect(
+      check(
+        'let v: Vec<number> = vec(); v.push(1); v.reverse(); let has = v.contains(1); let at = v.indexOf(1); let part: Vec<number> = v.slice(0, 1); let any = v.some((n: number): bool => n > 0); let all = v.every((n: number): bool => n > 0);',
+      ),
+    ).toEqual([]);
+    expect(
+      messages("interface P { x: number } let v: Vec<P> = vec(); v.contains(P { x: 1 });"),
+    ).toEqual(["'contains' needs a number, bool or string element"]);
     expect(messages('let v: Vec<number> = vec(); v.push("s");')).toEqual([
       "argument 1: expected 'number', got 'string'",
     ]);

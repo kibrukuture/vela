@@ -1601,6 +1601,12 @@ export class CodeGenerator {
         expression.callee.property === "set" ||
         expression.callee.property === "length" ||
         expression.callee.property === "join" ||
+        expression.callee.property === "reverse" ||
+        expression.callee.property === "contains" ||
+        expression.callee.property === "indexOf" ||
+        expression.callee.property === "slice" ||
+        expression.callee.property === "some" ||
+        expression.callee.property === "every" ||
         expression.callee.property === "removeAt")
     ) {
       const objectType = substitute(
@@ -1615,6 +1621,42 @@ export class CodeGenerator {
           const joined = this.temporary("v_joined");
           const arg = expression.args[0] ? this.expression(expression.args[0]) : '""';
           return `({ V_${suffix} v_in = ${receiver}; const char *${separator} = ${arg}; const char *${joined} = ""; for (long i = 0; i < v_in->length; i++) { if (i > 0) ${joined} = vela_concat(${joined}, ${separator}); ${joined} = vela_concat(${joined}, v_in->items[i]); } ${joined}; })`;
+        }
+        if (expression.callee.property === "reverse") {
+          return `({ V_${suffix} v = ${receiver}; for (long i = 0; i < v->length / 2; i++) { ${cTypeOf(objectType.inner)} v_tmp = v->items[i]; v->items[i] = v->items[v->length - 1 - i]; v->items[v->length - 1 - i] = v_tmp; } })`;
+        }
+        if (expression.callee.property === "contains" || expression.callee.property === "indexOf") {
+          const key = this.temporary("v_key");
+          const found = this.temporary("v_found");
+          const arg = expression.args[0] ? this.expression(expression.args[0]) : "0";
+          const equals = this.keyEquals(objectType.inner, "v->items[i]", key);
+          const result =
+            expression.callee.property === "contains" ? `${found} >= 0` : found;
+          return `({ V_${suffix} v = ${receiver}; ${cTypeOf(objectType.inner)} ${key} = ${arg}; double ${found} = -1; for (long i = 0; i < v->length; i++) { if (${equals}) { ${found} = (double)i; break; } } ${result}; })`;
+        }
+        if (expression.callee.property === "slice") {
+          const begin = this.temporary("v_begin");
+          const finish = this.temporary("v_finish");
+          const out = this.temporary("v_out");
+          const start = expression.args[0] ? this.expression(expression.args[0]) : "0";
+          const end = expression.args[1] ? this.expression(expression.args[1]) : "0";
+          return `({ V_${suffix} v = ${receiver}; long ${begin} = (long)(${start}); if (${begin} < 0) ${begin} = 0; long ${finish} = (long)(${end}); if (${finish} > v->length) ${finish} = v->length; V_${suffix} ${out} = v_vec_new_${suffix}(); for (long i = ${begin}; i < ${finish}; i++) { v_vec_push_${suffix}(${out}, v->items[i]); } ${out}; })`;
+        }
+        if (expression.callee.property === "some" || expression.callee.property === "every") {
+          const fn = this.temporary("v_f");
+          const outcome = this.temporary("v_result");
+          const closureArg = expression.args[0];
+          const closure = closureArg ? this.expression(closureArg) : "0";
+          const closureType = closureArg
+            ? substitute(this.types.get(closureArg) ?? ERROR_TYPE, this.mapping)
+            : ERROR_TYPE;
+          const isSome = expression.callee.property === "some";
+          const initial = isSome ? "false" : "true";
+          const condition = isSome
+            ? `${fn}.fn(${fn}.env, v->items[i])`
+            : `!${fn}.fn(${fn}.env, v->items[i])`;
+          const next = isSome ? "true" : "false";
+          return `({ V_${suffix} v = ${receiver}; ${cTypeOf(closureType)} ${fn} = ${closure}; bool ${outcome} = ${initial}; for (long i = 0; i < v->length; i++) { if (${condition}) { ${outcome} = ${next}; break; } } ${outcome}; })`;
         }
         if (expression.callee.property === "push") {
           const value = expression.args[0] ? this.expression(expression.args[0]) : "0";

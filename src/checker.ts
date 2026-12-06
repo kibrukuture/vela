@@ -1605,6 +1605,33 @@ export class Checker {
           if (expression.property === "join" && object.inner.kind === "string") {
             return { kind: "function", params: [STRING], returnType: STRING };
           }
+          if (expression.property === "reverse") {
+            return { kind: "function", params: [], returnType: VOID };
+          }
+          if (expression.property === "contains" || expression.property === "indexOf") {
+            if (!comparableKey(object.inner)) {
+              this.error(
+                `'${expression.property}' needs a number, bool or string element`,
+                expression.span,
+              );
+              return ERROR;
+            }
+            return {
+              kind: "function",
+              params: [object.inner],
+              returnType: expression.property === "contains" ? BOOL : NUMBER,
+            };
+          }
+          if (expression.property === "slice") {
+            return { kind: "function", params: [NUMBER, NUMBER], returnType: object };
+          }
+          if (expression.property === "some" || expression.property === "every") {
+            return {
+              kind: "function",
+              params: [{ kind: "function", params: [object.inner], returnType: BOOL }],
+              returnType: BOOL,
+            };
+          }
           if (expression.property === "map") {
             return {
               kind: "function",
