@@ -60,6 +60,7 @@ const PRELUDE: string[] = [
   "#include <unistd.h>",
   "#include <sys/wait.h>",
   "#include <signal.h>",
+  "#include <dirent.h>",
   "",
   'static void vela_print_number(double value) { if (fmod(value, 1.0) == 0.0 && value > -1e15 && value < 1e15) { printf("%.0f\\n", value); } else { printf("%g\\n", value); } }',
   'static void vela_print_string(const char *value) { printf("%s\\n", value); }',
@@ -1449,6 +1450,16 @@ export class CodeGenerator {
       switch (expression.callee.name) {
         case "readFile":
           return `vela_read_file(${args[0] ?? '""'})`;
+        case "readDir": {
+          const vecType = substitute(this.types.get(expression) ?? ERROR_TYPE, this.mapping);
+          if (vecType.kind !== "vec") {
+            this.error("readDir must return a Vec", expression.span);
+            return "0";
+          }
+          const suffix = mangleType(vecType);
+          const path = args[0] ?? '""';
+          return `({ V_${suffix} v = v_vec_new_${suffix}(); DIR *d = opendir(${path}); if (d) { struct dirent *e; while ((e = readdir(d)) != NULL) { if (strcmp(e->d_name, ".") != 0 && strcmp(e->d_name, "..") != 0) { v_vec_push_${suffix}(v, strdup(e->d_name)); } } closedir(d); } v; })`;
+        }
         case "writeFile":
           return `vela_write_file(${args[0] ?? '""'}, ${args[1] ?? '""'})`;
         case "exists":

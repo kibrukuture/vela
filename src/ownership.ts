@@ -58,6 +58,7 @@ const BORROWING_BUILTINS: ReadonlySet<string> = new Set([
   "print",
   "eprint",
   "readFile",
+  "readDir",
   "writeFile",
   "exists",
   "readLine",

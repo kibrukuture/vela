@@ -541,6 +541,12 @@ export class Checker {
     switch (name) {
       case "readFile":
         return { kind: "function", params: [STRING], returnType: STRING };
+      case "readDir":
+        return {
+          kind: "function",
+          params: [STRING],
+          returnType: { kind: "vec", inner: STRING },
+        };
       case "writeFile":
         return { kind: "function", params: [STRING, STRING], returnType: BOOL };
       case "exists":

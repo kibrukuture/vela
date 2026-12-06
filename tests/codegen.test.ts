@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir as systemTmpdir } from "node:os";
 import { join } from "node:path";
 import { Checker } from "../src/checker";
@@ -469,6 +469,33 @@ describe("C codegen", () => {
       print("n=" + toString(n));
     `;
     expect(compileAndRun(source)).toBe("hello, vela\nn=42\n");
+  });
+
+  test("readDir lists directory entries", () => {
+    const dir = mkdtempSync(join(systemTmpdir(), "vela-readdir-"));
+    try {
+      writeFileSync(join(dir, "a.txt"), "");
+      writeFileSync(join(dir, "b.txt"), "");
+      mkdirSync(join(dir, "nested"));
+      writeFileSync(join(dir, "nested", "inner.txt"), "");
+      const literal = JSON.stringify(dir);
+      const source = `
+        let entries: Vec<string> = readDir(${literal});
+        print(entries.length());
+        let found = 0;
+        let i = 0;
+        while (i < entries.length()) {
+          if (find(entries.get(i), "a.txt") >= 0) { found = 1; }
+          i = i + 1;
+        }
+        print(found);
+        print(readDir(${literal} + "/nested").length());
+        print(readDir("/definitely/not/here").length());
+      `;
+      expect(compileAndRun(source)).toBe("3\n1\n1\n0\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("division is floating point", () => {
