@@ -314,6 +314,7 @@ const UI_PRELUDE: string[] = [
   "  while (SDL_PollEvent(&event)) {",
   "    if (event.type == SDL_QUIT) return 1;",
   "    if (event.type == SDL_KEYDOWN) { if (w) w->last_key = event.key.keysym.sym; return 2; }",
+  "    if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_RIGHT) return 6;",
   "    if (event.type == SDL_MOUSEBUTTONDOWN) return 3;",
   "    if (event.type == SDL_MOUSEBUTTONUP) return 4;",
   "    if (event.type == SDL_MOUSEMOTION) return 5;",
