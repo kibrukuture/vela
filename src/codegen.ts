@@ -55,6 +55,7 @@ const PRELUDE: string[] = [
   "#include <math.h>",
   "#include <ctype.h>",
   "#include <stdint.h>",
+  "#include <regex.h>",
   "#include <stdatomic.h>",
   "#include <pthread.h>",
   "#include <time.h>",
@@ -357,6 +358,50 @@ const PRELUDE: string[] = [
   "static bool vela_stat_is_dir(VelaStat *info) { return info ? info->isDirectory : false; }",
   "static double vela_stat_size(VelaStat *info) { return info ? info->size : 0; }",
   "static double vela_stat_modified(VelaStat *info) { return info ? info->modified : 0; }",
+  "typedef struct VelaRegex { regex_t compiled; bool valid; } VelaRegex;",
+  "static VelaRegex *vela_regex_compile(const char *pattern) {",
+  "  VelaRegex *regex = malloc(sizeof *regex);",
+  "  regex->valid = regcomp(&regex->compiled, pattern, REG_EXTENDED) == 0;",
+  "  return regex;",
+  "}",
+  "static bool vela_regex_valid(VelaRegex *regex) { return regex ? regex->valid : false; }",
+  "static bool vela_regex_matches(VelaRegex *regex, const char *text) {",
+  "  if (!regex || !regex->valid) return false;",
+  "  return regexec(&regex->compiled, text, 0, NULL, 0) == 0;",
+  "}",
+  "static const char *vela_regex_find(VelaRegex *regex, const char *text) {",
+  '  if (!regex || !regex->valid) return "";',
+  "  regmatch_t match[1];",
+  '  if (regexec(&regex->compiled, text, 1, match, 0) != 0) return "";',
+  "  size_t length = (size_t)(match[0].rm_eo - match[0].rm_so);",
+  "  char *out = malloc(length + 1);",
+  "  memcpy(out, text + match[0].rm_so, length);",
+  "  out[length] = 0;",
+  "  return out;",
+  "}",
+  "static const char *vela_regex_replace(VelaRegex *regex, const char *text, const char *replacement) {",
+  "  if (!regex || !regex->valid) return text;",
+  "  size_t capacity = strlen(text) + 1;",
+  "  size_t length = 0;",
+  "  char *out = malloc(capacity);",
+  "  const char *cursor = text;",
+  "  regmatch_t match[1];",
+  "  while (regexec(&regex->compiled, cursor, 1, match, 0) == 0) {",
+  "    size_t span = (size_t)match[0].rm_so;",
+  "    size_t replaceLength = strlen(replacement);",
+  "    if (length + span + replaceLength + 1 > capacity) { capacity = (length + span + replaceLength + 1) * 2; out = realloc(out, capacity); }",
+  "    memcpy(out + length, cursor, span);",
+  "    length += span;",
+  "    memcpy(out + length, replacement, replaceLength);",
+  "    length += replaceLength;",
+  "    cursor += match[0].rm_eo;",
+  "    if (match[0].rm_eo == 0) break;",
+  "  }",
+  "  size_t rest = strlen(cursor);",
+  "  if (length + rest + 1 > capacity) { capacity = length + rest + 1; out = realloc(out, capacity); }",
+  "  memcpy(out + length, cursor, rest + 1);",
+  "  return out;",
+  "}",
   "static double vela_parse_number(const char *value) { return strtod(value, NULL); }",
   'static const char *vela_getenv(const char *name) { const char *value = getenv(name); return value ? value : ""; }',
   "static bool vela_setenv(const char *name, const char *value) { return setenv(name, value, 1) == 0; }",
@@ -915,6 +960,8 @@ export function cTypeOf(type: Type | undefined): string {
       return "VelaJson *";
     case "fileStat":
       return "VelaStat *";
+    case "regex":
+      return "VelaRegex *";
     case "arc":
       return `A_${mangleType(type)}`;
     case "channel":
@@ -2415,6 +2462,16 @@ export class CodeGenerator {
           return `vela_stat_size(${args[0] ?? "0"})`;
         case "statModified":
           return `vela_stat_modified(${args[0] ?? "0"})`;
+        case "compileRegex":
+          return `vela_regex_compile(${args[0] ?? '""'})`;
+        case "regexValid":
+          return `vela_regex_valid(${args[0] ?? "0"})`;
+        case "regexMatches":
+          return `vela_regex_matches(${args[0] ?? "0"}, ${args[1] ?? '""'})`;
+        case "regexFind":
+          return `vela_regex_find(${args[0] ?? "0"}, ${args[1] ?? '""'})`;
+        case "regexReplace":
+          return `vela_regex_replace(${args[0] ?? "0"}, ${args[1] ?? '""'}, ${args[2] ?? '""'})`;
       }
     }
     // Calls through a function value (for example a closure).

@@ -258,6 +258,7 @@ expose explicit `clone`/`drop` where applicable.
 | `abs`, `min`, `max`, `floor`, `ceil`, `round`, `sqrt`, `pow`, `random` | math helpers |
 | `lastIndexOf`, `pathJoin`, `pathDirname`, `pathBasename`, `pathExtname`, `formatElapsed` | prelude string/time helpers |
 | `sha256(text)`, `randomBytes(count)` | SHA-256 hex digest, random hex bytes |
+| `compileRegex(pattern)`, `regexValid`, `regexMatches`, `regexFind`, `regexReplace` | POSIX regular expressions |
 | `mutex()` | `Mutex` |
 | `arc(value)`, `a.clone()`, `a.get()`, `a.drop()` | reference-counted value |
 | `channel()`, `ch.send(v)`, `ch.receive()` | `Channel<T>` |

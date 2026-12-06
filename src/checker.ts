@@ -32,6 +32,7 @@ export type Type =
   | WindowType
   | PtyType
   | FileStatType
+  | RegexType
   | UnionType
   | LiteralType
   | JsonType
@@ -140,6 +141,11 @@ export interface FileStatType {
   kind: "fileStat";
 }
 
+/** A compiled regular expression. */
+export interface RegexType {
+  kind: "regex";
+}
+
 /** `A | B`: one of several types. */
 export interface UnionType {
   kind: "union";
@@ -175,6 +181,7 @@ const WINDOW: Type = { kind: "window" };
 const PTY: Type = { kind: "pty" };
 const JSON: Type = { kind: "json" };
 const FILE_STAT: Type = { kind: "fileStat" };
+const REGEX: Type = { kind: "regex" };
 const ERROR: Type = { kind: "error" };
 
 /** Map keys and Set elements need equality, which only these provide. */
@@ -246,6 +253,8 @@ export function typeToString(type: Type): string {
       return "Json";
     case "fileStat":
       return "FileStat";
+    case "regex":
+      return "Regex";
     case "error":
       return "<error>";
   }
@@ -582,6 +591,7 @@ export class Checker {
           Pty: PTY,
           Json: JSON,
           FileStat: FILE_STAT,
+          Regex: REGEX,
         };
         const simpleType = simpleTypes[node.name];
         if (simpleType) {
@@ -1022,6 +1032,16 @@ export class Checker {
       case "statSize":
       case "statModified":
         return { kind: "function", params: [FILE_STAT], returnType: NUMBER };
+      case "compileRegex":
+        return { kind: "function", params: [STRING], returnType: REGEX };
+      case "regexValid":
+        return { kind: "function", params: [REGEX], returnType: BOOL };
+      case "regexMatches":
+        return { kind: "function", params: [REGEX, STRING], returnType: BOOL };
+      case "regexFind":
+        return { kind: "function", params: [REGEX, STRING], returnType: STRING };
+      case "regexReplace":
+        return { kind: "function", params: [REGEX, STRING, STRING], returnType: STRING };
       default:
         return null;
     }

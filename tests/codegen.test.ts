@@ -538,6 +538,22 @@ describe("C codegen", () => {
     expect(compileAndRun(source)).toBe("3\n7\n13\n5\nbroken\n\ninner\n");
   });
 
+  test("regular expressions", () => {
+    const source = `
+      let digits = compileRegex("[0-9]+");
+      print(regexMatches(digits, "abc123"));
+      print(regexMatches(digits, "abc"));
+      print(regexFind(digits, "order 42 shipped"));
+      print(regexReplace(digits, "a1 b22 c333", "#"));
+      let words = compileRegex("[a-z]+");
+      print(regexReplace(words, "hello world", "X"));
+      let broken = compileRegex("[");
+      print(regexValid(broken));
+      print(regexMatches(broken, "anything"));
+    `;
+    expect(compileAndRun(source)).toBe("true\nfalse\n42\na# b# c#\nX X\nfalse\nfalse\n");
+  });
+
   test("environment variables can be read and written", () => {
     const source = `
       print(setEnv("VELA_TEST_VALUE", "hello"));

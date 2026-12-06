@@ -134,6 +134,11 @@ const BORROWING_BUILTINS: ReadonlySet<string> = new Set([
   "statIsDir",
   "statSize",
   "statModified",
+  "compileRegex",
+  "regexValid",
+  "regexMatches",
+  "regexFind",
+  "regexReplace",
 ]);
 
 /**
